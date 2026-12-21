@@ -28,14 +28,17 @@ export type * from './types';
 export * from './edit';
 export * from './generate';
 export * from './display';
-export { analyzeProject3D, hasOutOfPlaneLoad } from './analysis';
+export { analyzeProject3D, analyzeProjectCases, hasOutOfPlaneLoad } from './analysis';
+export type { ProjectResults3D } from './analysis';
+export * from './cases';
 export {
   checkLabel3D,
   designMembers3D,
+  designProject3D,
   effectiveLengthFactors,
   utilisationColor,
   utilisationRgb,
 } from './design';
-export type { MemberDesign3D } from './design';
+export type { DeflectionCheck3D, MemberDesign3D } from './design';
 export { defaultSubdivision, modalProject3D, modeAsResult } from './modal';
 export { defaultLoadPath3D, influenceProject3D } from './influence';

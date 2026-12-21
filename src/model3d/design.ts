@@ -11,6 +11,9 @@ import type { DesignResult } from '../design-codes';
 import type { AnalysisResult3D } from '../solver3d';
 import { materialOf } from './convert';
 import type { Project3D, ProjectMember3D } from './types';
+import { DEFAULT_DESIGN_3D } from './types';
+import type { ProjectResults3D } from './analysis';
+import { serviceSets, strengthSets } from './cases';
 
 export interface MemberDesign3D {
   memberId: string;
@@ -19,6 +22,23 @@ export interface MemberDesign3D {
   kz: number;
   ky: number;
   result: DesignResult;
+  /** The strength combination (or case) that governs, when several were checked. */
+  governing?: { key: string; name: string };
+  /** Utilisation under each strength combination checked, in order. */
+  perSet?: Array<{ key: string; name: string; utilisation: number }>;
+  /** Serviceability: largest deflection under the service combinations. */
+  deflection?: DeflectionCheck3D;
+}
+
+/** Member deflection check (IS 800 Table 6): span / deflectionLimit. */
+export interface DeflectionCheck3D {
+  /** Largest transverse deflection relative to the member chord, m. */
+  value: number;
+  /** Allowed deflection, m. */
+  allowed: number;
+  ratio: number;
+  key: string;
+  name: string;
 }
 
 /** Effective length factors of a member: its own override, else the project's. */
@@ -71,6 +91,54 @@ export function designMembers3D(
         laterallyRestrained: project.design.laterallyRestrained,
       }),
     };
+  }
+  return out;
+}
+
+/**
+ * IS 800 check of every member under every strength combination (or every case, when there
+ * are no combinations); each member reports the governing one, with the highest utilisation.
+ * The deflection of beam members is checked under the service combinations (or the cases)
+ * against span / `design.deflectionLimit`.
+ */
+export function designProject3D(
+  project: Project3D,
+  results: ProjectResults3D,
+): Record<string, MemberDesign3D> {
+  const strength = strengthSets(project).filter((s) => results.results[s.key]);
+  const out: Record<string, MemberDesign3D> = {};
+  const many = strength.length > 1;
+  for (const set of strength) {
+    const designs = designMembers3D(project, results.results[set.key]);
+    for (const [id, d] of Object.entries(designs)) {
+      const entry = { key: set.key, name: set.name, utilisation: d.result.utilisation };
+      const best = out[id];
+      if (!best || d.result.utilisation > best.result.utilisation) {
+        out[id] = {
+          ...d,
+          governing: { key: set.key, name: set.name },
+          perSet: [...(best?.perSet ?? []), entry],
+        };
+      } else best.perSet?.push(entry);
+    }
+  }
+  if (!many) {
+    for (const d of Object.values(out)) delete d.perSet;
+  }
+  const limit = project.design.deflectionLimit ?? (DEFAULT_DESIGN_3D.deflectionLimit as number);
+  for (const set of serviceSets(project)) {
+    const r = results.results[set.key];
+    if (!r) continue;
+    for (const member of project.members) {
+      const d = out[member.id];
+      const forces = r.members[member.id];
+      if (!d || !forces || member.type !== 'beam') continue;
+      const value = Math.abs(forces.maxAbsDeflection.value);
+      const allowed = forces.length / limit;
+      if (!d.deflection || value > d.deflection.value) {
+        d.deflection = { value, allowed, ratio: value / allowed, key: set.key, name: set.name };
+      }
+    }
   }
   return out;
 }

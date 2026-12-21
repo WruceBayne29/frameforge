@@ -59,9 +59,7 @@ export function projectCases(project: Pick<Project3D, 'loadCases'>): LoadCase3D[
   return project.loadCases && project.loadCases.length > 0 ? project.loadCases : [DEFAULT_CASE];
 }
 
-export function projectCombinations(
-  project: Pick<Project3D, 'combinations'>,
-): LoadCombination3D[] {
+export function projectCombinations(project: Pick<Project3D, 'combinations'>): LoadCombination3D[] {
   return project.combinations ?? [];
 }
 
@@ -202,19 +200,20 @@ export function generateCombinations(cases: LoadCase3D[]): GeneratedCombinations
   const out: LoadCombination3D[] = [];
   let strength = 0;
   let service = 0;
-  const add = (
-    kind: CombinationKind,
-    name: string,
-    parts: Array<[LoadCase3D[], number]>,
-  ) => {
+  const add = (kind: CombinationKind, name: string, parts: Array<[LoadCase3D[], number]>) => {
     const factors: Record<string, number> = {};
-    for (const [list, f] of parts) for (const c of list) factors[c.id] = round((factors[c.id] ?? 0) + f);
+    for (const [list, f] of parts)
+      for (const c of list) factors[c.id] = round((factors[c.id] ?? 0) + f);
     const id = kind === 'strength' ? `U${++strength}` : `S${++service}`;
     out.push({ id, name, kind, factors });
   };
 
   // Strength.
-  if (live.length > 0) add('strength', `1.5 (${D} + ${L})`, [[dead, 1.5], [live, 1.5]]);
+  if (live.length > 0)
+    add('strength', `1.5 (${D} + ${L})`, [
+      [dead, 1.5],
+      [live, 1.5],
+    ]);
   else add('strength', `1.5 ${D}`, [[dead, 1.5]]);
   for (const x of lateral) {
     for (const sign of [1, -1]) {
@@ -237,7 +236,11 @@ export function generateCombinations(cases: LoadCase3D[]): GeneratedCombinations
     }
   }
   // Serviceability.
-  if (live.length > 0) add('service', `${D} + ${L}`, [[dead, 1], [live, 1]]);
+  if (live.length > 0)
+    add('service', `${D} + ${L}`, [
+      [dead, 1],
+      [live, 1],
+    ]);
   else add('service', D, [[dead, 1]]);
   for (const x of lateral) {
     for (const sign of [1, -1]) {
@@ -326,7 +329,11 @@ export function deleteLoadCase(project: Project3D, id: string): Project3D {
 }
 
 /** Moves loads to a case. */
-export function assignLoadsToCase(project: Project3D, loadIds: string[], caseId: string): Project3D {
+export function assignLoadsToCase(
+  project: Project3D,
+  loadIds: string[],
+  caseId: string,
+): Project3D {
   const ids = new Set(loadIds);
   const base = withCases(project);
   if (!projectCases(base).some((c) => c.id === caseId)) return project;
@@ -341,7 +348,10 @@ export function addCombination(
   kind: CombinationKind = 'strength',
 ): { project: Project3D; id: string } {
   const combos = projectCombinations(project);
-  const id = nextId(kind === 'strength' ? 'U' : 'S', combos.map((c) => c.id));
+  const id = nextId(
+    kind === 'strength' ? 'U' : 'S',
+    combos.map((c) => c.id),
+  );
   const cases = projectCases(project);
   const factors: Record<string, number> = Object.fromEntries(
     cases.map((c) => [c.id, kind === 'strength' ? 1.5 : 1]),
@@ -445,7 +455,8 @@ export function loadMasses(project: Project3D): ProjectMass3D[] {
           if (!info) continue;
           const a = load.a ?? 0;
           const b = load.b ?? info.L;
-          const total = (-f * ((load.w1 + (load.w2 ?? load.w1)) / 2) * Math.max(0, b - a)) / GRAVITY;
+          const total =
+            (-f * ((load.w1 + (load.w2 ?? load.w1)) / 2) * Math.max(0, b - a)) / GRAVITY;
           add(info.m.i, total / 2);
           add(info.m.j, total / 2);
         }
@@ -465,7 +476,8 @@ export function loadMasses(project: Project3D): ProjectMass3D[] {
           const info = plateArea(id);
           if (!info) continue;
           // globalY: per unit plan area; localZ: along the normal, its vertical part.
-          const vertical = load.direction === 'globalY' ? info.area : load.direction === 'localZ' ? info.ny : 0;
+          const vertical =
+            load.direction === 'globalY' ? info.area : load.direction === 'localZ' ? info.ny : 0;
           const total = (-f * load.p * vertical) / GRAVITY;
           for (const n of info.p.nodes) add(n, total / 4);
         }

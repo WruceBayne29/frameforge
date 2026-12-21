@@ -1,3 +1,4 @@
+import { applyCombinationTemplate, DEFAULT_CASE } from '../model3d/cases';
 import { addLoad } from '../model3d/edit';
 import type { NewLoad3D, NewMember3D } from '../model3d/edit';
 import { gridFrame, plateMesh, solidBlock } from '../model3d/generate';
@@ -11,6 +12,7 @@ import type {
 } from '../model3d/generate';
 import type {
   CustomSection3D,
+  LoadCaseType,
   MemberLoadDirection,
   Project3D,
   ProjectMember3D,
@@ -55,6 +57,13 @@ export interface Builder3D {
   ) => void;
   custom: (section: CustomSection3D) => void;
   selfWeight: (on?: boolean) => void;
+  /**
+   * Declares a load case and makes it the current one: later loads go into it. Without
+   * cases an example has one, "Case 1".
+   */
+  loadCase: (id: string, name: string, type: LoadCaseType) => void;
+  /** Writes the IS 800 / IS 875 combinations for the declared cases. */
+  combinations: () => void;
   frame: (options: GridFrameOptions) => GridFrame;
   mesh: (options: PlateMeshOptions) => PlateMesh;
   block: (options: SolidBlockOptions) => SolidBlock;
@@ -67,7 +76,13 @@ export function buildProject3D(
   description: string,
   define: (b: Builder3D) => void,
 ): Project3D {
-  let project: Project3D = { ...emptyProject3D(name), description };
+  let project: Project3D = {
+    ...emptyProject3D(name),
+    description,
+    loadCases: [{ ...DEFAULT_CASE }],
+  };
+  let current = DEFAULT_CASE.id;
+  let declared = false;
   const material = () => project.materials[0].name;
 
   const member = (i: string, j: string, options: NewMember3D = {}): string => {
@@ -87,7 +102,7 @@ export function buildProject3D(
     return id;
   };
   const load = (l: NewLoad3D) => {
-    project = addLoad(project, l).project;
+    project = addLoad(project, { ...l, case: current } as NewLoad3D).project;
   };
 
   define({
@@ -132,6 +147,15 @@ export function buildProject3D(
     },
     selfWeight: (on = true) => {
       project.selfWeight = on;
+    },
+    loadCase: (id, caseName, type) => {
+      const cases = declared ? (project.loadCases ?? []) : [];
+      declared = true;
+      project = { ...project, loadCases: [...cases, { id, name: caseName, type }] };
+      current = id;
+    },
+    combinations: () => {
+      project = applyCombinationTemplate(project).project;
     },
     // The generators return a new project whose arrays are fresh copies, so the builder can
     // keep pushing to them afterwards.

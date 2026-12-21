@@ -13,6 +13,7 @@ import type {
   ProjectSolid3D,
   Restraints6,
 } from './types';
+import { projectCases } from './cases';
 import { DEFAULT_PLATE_THICKNESS, DEFAULT_SECTION_3D } from './types';
 
 /** Default distance (m) below which two points count as the same node. */
@@ -371,13 +372,19 @@ export function setSupport(
   return { ...project, supports: [...others, { node, restraints: copy }] };
 }
 
+/** Adds a load; it goes to `load.case` when that case exists, else to the first case. */
 export function addLoad(project: Project3D, load: NewLoad3D): { project: Project3D; id: string } {
   const id = nextId(
     'L',
     project.loads.map((l) => l.id),
   );
+  const cases = projectCases(project);
+  const inCase = load.case && cases.some((c) => c.id === load.case) ? load.case : cases[0].id;
   return {
-    project: { ...project, loads: [...project.loads, { ...load, id } as ProjectLoad3D] },
+    project: {
+      ...project,
+      loads: [...project.loads, { ...load, id, case: inCase } as ProjectLoad3D],
+    },
     id,
   };
 }

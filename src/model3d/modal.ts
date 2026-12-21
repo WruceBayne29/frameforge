@@ -1,10 +1,12 @@
 /**
- * Project-level modal analysis: masses come from the material densities (weight density / g)
- * plus the project's lumped nodal masses; beam members are subdivided so the higher modes
+ * Project-level modal analysis: masses come from the material densities (weight density / g),
+ * the project's lumped nodal masses and the gravity loads of the modal mass source
+ * (`Project3D.modalMass`, by default every dead case plus 25 % of every live case); beam members are subdivided so the higher modes
  * are accurate, as in the 2D app.
  */
 import { memberAxes, modalAnalysis3d } from '../solver3d';
 import type { AnalysisResult3D, Mode3D, ModalResult3D, Vec3 } from '../solver3d';
+import { loadMasses } from './cases';
 import { toSolverModel3D } from './convert';
 import type { Project3D } from './types';
 
@@ -22,7 +24,11 @@ export function modalProject3D(
   count = 6,
   subdivide = defaultSubdivision(project),
 ): ModalResult3D {
-  return modalAnalysis3d(toSolverModel3D(project), count, { subdivide });
+  // Gravity loads of the mass source (default: dead + 25 % of live) add mass as load / g.
+  const extra = loadMasses(project);
+  const withMass =
+    extra.length > 0 ? { ...project, masses: [...(project.masses ?? []), ...extra] } : project;
+  return modalAnalysis3d(toSolverModel3D(withMass), count, { subdivide });
 }
 
 /**

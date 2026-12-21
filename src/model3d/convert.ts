@@ -5,7 +5,8 @@
 import { getSection } from '../design-codes';
 import type { SteelSection } from '../design-codes';
 import type { Load3D, Member3D, StructureModel3D, Support3D } from '../solver3d';
-import type { Material3D, Project3D, ProjectMember3D, Restraints6 } from './types';
+import type { Material3D, Project3D, ProjectLoad3D, ProjectMember3D, Restraints6 } from './types';
+import { loadsOfCase, projectCases, selfWeightCaseOf } from './cases';
 import { GRAVITY, STEEL } from './types';
 
 /** kN/m² per GPa */
@@ -97,41 +98,20 @@ export function massDensity(material: Material3D): number {
 }
 
 /**
- * Converts the project into the solver's model. Each multi-target load becomes one solver
- * load per target; targets (and supports) that refer to something that no longer exists are
- * skipped, so a project that is being edited always converts.
+ * The solver loads of some of a project's loads (one per target), plus the self-weight when
+ * `selfWeight` is set. Targets that no longer exist are skipped.
  */
-export function toSolverModel3D(project: Project3D): StructureModel3D {
+export function solverLoads(
+  project: Project3D,
+  projectLoads: ProjectLoad3D[],
+  selfWeight: boolean,
+): Load3D[] {
   const nodeIds = new Set(project.nodes.map((n) => n.id));
   const memberIds = new Set(project.members.map((m) => m.id));
   const plateIds = new Set(project.plates.map((p) => p.id));
   const solidIds = new Set(project.solids.map((s) => s.id));
-
-  const members: Member3D[] = project.members.map((m) => {
-    const props = memberProps3D(project, m);
-    const material = materialOf(project, m.material);
-    const member: Member3D = {
-      id: m.id,
-      i: m.i,
-      j: m.j,
-      type: m.type,
-      E: material.E * GPA,
-      G: shearModulus(material) * GPA,
-      A: props.A * CM2,
-      Iy: props.Iy * CM4,
-      Iz: props.Iz * CM4,
-      J: props.J * CM4,
-      beta: ((m.beta ?? 0) * Math.PI) / 180,
-      density: material.density,
-      mass: massDensity(material),
-    };
-    if (m.releaseI) member.releaseI = { ...m.releaseI };
-    if (m.releaseJ) member.releaseJ = { ...m.releaseJ };
-    return member;
-  });
-
   const loads: Load3D[] = [];
-  for (const load of project.loads) {
+  for (const load of projectLoads) {
     switch (load.kind) {
       case 'nodal':
         for (const node of load.nodes) {
@@ -193,7 +173,53 @@ export function toSolverModel3D(project: Project3D): StructureModel3D {
         break;
     }
   }
-  if (project.selfWeight) loads.push({ kind: 'selfWeight', direction: 'globalY', factor: -1 });
+  if (selfWeight) loads.push({ kind: 'selfWeight', direction: 'globalY', factor: -1 });
+  return loads;
+}
+
+/**
+ * Solver loads of every load case, in the order of `projectCases`; the self-weight goes to its
+ * case (`selfWeightCaseOf`).
+ */
+export function caseLoads3D(project: Project3D): Load3D[][] {
+  const swCase = selfWeightCaseOf(project);
+  return projectCases(project).map((c) =>
+    solverLoads(project, loadsOfCase(project, c.id), project.selfWeight && c.id === swCase),
+  );
+}
+
+/**
+ * Converts the project into the solver's model. Each multi-target load becomes one solver
+ * load per target; targets (and supports) that refer to something that no longer exists are
+ * skipped, so a project that is being edited always converts.
+ */
+export function toSolverModel3D(project: Project3D): StructureModel3D {
+  const nodeIds = new Set(project.nodes.map((n) => n.id));
+
+  const members: Member3D[] = project.members.map((m) => {
+    const props = memberProps3D(project, m);
+    const material = materialOf(project, m.material);
+    const member: Member3D = {
+      id: m.id,
+      i: m.i,
+      j: m.j,
+      type: m.type,
+      E: material.E * GPA,
+      G: shearModulus(material) * GPA,
+      A: props.A * CM2,
+      Iy: props.Iy * CM4,
+      Iz: props.Iz * CM4,
+      J: props.J * CM4,
+      beta: ((m.beta ?? 0) * Math.PI) / 180,
+      density: material.density,
+      mass: massDensity(material),
+    };
+    if (m.releaseI) member.releaseI = { ...m.releaseI };
+    if (m.releaseJ) member.releaseJ = { ...m.releaseJ };
+    return member;
+  });
+
+  const loads = solverLoads(project, project.loads, project.selfWeight);
 
   return {
     nodes: project.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, z: n.z })),

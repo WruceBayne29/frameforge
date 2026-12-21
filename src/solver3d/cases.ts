@@ -141,7 +141,20 @@ export function analyze3dCases(
 ): CaseAnalysis3D {
   if (cases.length === 0)
     throw new SolverError('INVALID_MODEL', 'At least one load case is needed.');
-  const systems = cases.map((loads) => prepareSystem({ ...model, loads }));
+  /** Runs `work` for case i, tagging a solver error with the case. */
+  const forCase = <T>(i: number, work: () => T): T => {
+    try {
+      return work();
+    } catch (e) {
+      if (!(e instanceof SolverError) || e.caseIndex !== undefined) throw e;
+      throw new SolverError(e.code, e.message, {
+        nodeId: e.nodeId,
+        memberId: e.memberId,
+        caseIndex: i,
+      });
+    }
+  };
+  const systems = cases.map((loads, i) => forCase(i, () => prepareSystem({ ...model, loads })));
   const base = systems[0];
   for (const sys of systems) {
     if (!sameNumbering(base, sys)) {
@@ -150,10 +163,12 @@ export function analyze3dCases(
     }
   }
   const factored = factorSystem(base);
-  const solved: SolvedSet3D[] = systems.map((sys) => {
-    const u = solveSystem(sys, factored);
-    return { result: systemResult(sys, u, factored.held, options), u, lines: sys.lines };
-  });
+  const solved: SolvedSet3D[] = systems.map((sys, i) =>
+    forCase(i, () => {
+      const u = solveSystem(sys, factored);
+      return { result: systemResult(sys, u, factored.held, options), u, lines: sys.lines };
+    }),
+  );
 
   const segments = segmentsOf(options);
   const combined = combinations.map((factors) => {

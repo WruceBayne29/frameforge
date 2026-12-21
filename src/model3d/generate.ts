@@ -6,6 +6,7 @@
  * with the ids they created. New nodes that coincide with existing ones are merged into
  * them, so generated parts connect to what is already there and to each other.
  */
+import { DEFAULT_CASE } from './cases';
 import type { Project, ProjectLoad, SupportKind } from '../model/types';
 import type { SolidFace } from '../solver3d/types';
 import { NODE_TOLERANCE } from './edit';
@@ -22,6 +23,7 @@ import type {
 } from './types';
 import {
   CONCRETE,
+  DEFAULT_DESIGN_3D,
   DEFAULT_PLATE_THICKNESS,
   DEFAULT_SECTION_3D,
   emptyProject3D,
@@ -489,6 +491,8 @@ export const STEEL_MASS_2D = 7.85;
 export function from2D(source: Project): Project3D {
   const project = emptyProject3D(source.name);
   if (source.description) project.description = source.description;
+  // A 2D model has one load set: it becomes one case, "Case 1", with no combinations.
+  project.loadCases = [{ ...DEFAULT_CASE }];
   project.plane = 'XY';
   // The 2D app took steel as 7.85 t/m³ for modal analysis; keep the same mass.
   project.materials = [
@@ -500,6 +504,7 @@ export function from2D(source: Project): Project3D {
     laterallyRestrained: source.design.laterallyRestrained,
     kz: source.design.effectiveLengthFactor,
     ky: source.design.effectiveLengthFactor,
+    deflectionLimit: DEFAULT_DESIGN_3D.deflectionLimit,
   };
   project.customSections = source.customSections.map((s) => ({
     name: s.name,
@@ -537,7 +542,11 @@ export function from2D(source: Project): Project3D {
     node: s.node,
     restraints: [...SUPPORT_2D_RESTRAINTS[s.kind]],
   }));
-  project.loads = source.loads.map((load: ProjectLoad): ProjectLoad3D => {
+  project.loads = source.loads.map((load: ProjectLoad): ProjectLoad3D => ({
+    ...convertLoad(load),
+    case: DEFAULT_CASE.id,
+  }));
+  function convertLoad(load: ProjectLoad): ProjectLoad3D {
     switch (load.kind) {
       case 'nodal':
         return {
@@ -587,6 +596,6 @@ export function from2D(source: Project): Project3D {
           a: load.a,
         };
     }
-  });
+  }
   return project;
 }

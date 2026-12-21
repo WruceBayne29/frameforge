@@ -22,6 +22,8 @@ import type {
   SolidFace,
 } from '../model3d/types';
 import { CONCRETE, DEFAULT_DESIGN_3D, STEEL } from '../model3d/types';
+import type { LoadCase3D, LoadCaseType, LoadCombination3D } from '../model3d/types';
+import { CASE_TYPES, DEFAULT_CASE } from '../model3d/cases';
 import { FILE_FORMAT, ProjectFormatError } from './projectFile';
 
 export { FILE_FORMAT, ProjectFormatError };
@@ -320,6 +322,29 @@ export function parseProject3D(data: unknown): Project3D {
     return ids;
   };
 
+  // Load cases: a file without them has one, "Case 1", holding every load.
+  const loadCases: LoadCase3D[] = list(data.loadCases, 'loadCases').map((raw, k) => {
+    if (!isObject(raw)) return fail(`Load case ${k + 1} is malformed.`);
+    const id = str(raw.id, `Load case ${k + 1} id`);
+    return {
+      id,
+      name: raw.name === undefined ? id : str(raw.name, `Load case ${k + 1} name`),
+      type:
+        raw.type === undefined
+          ? 'other'
+          : oneOf(raw.type, CASE_TYPES as readonly LoadCaseType[], `Load case ${k + 1} type`),
+    };
+  });
+  if (loadCases.length === 0) loadCases.push({ ...DEFAULT_CASE });
+  const caseIds = new Set(loadCases.map((c) => c.id));
+  if (caseIds.size !== loadCases.length) fail('Two load cases share the same id.');
+  const loadCase = (v: unknown, what: string): string => {
+    if (v === undefined || v === null) return loadCases[0].id;
+    const id = str(v, `${what} load case`);
+    if (!caseIds.has(id)) fail(`${what} refers to load case "${id}", which does not exist.`);
+    return id;
+  };
+
   const loadIds = new Set<string>();
   const loads: ProjectLoad3D[] = list(data.loads, 'loads').map((raw, k): ProjectLoad3D => {
     if (!isObject(raw)) return fail(`Load ${k + 1} is malformed.`);
@@ -327,6 +352,12 @@ export function parseProject3D(data: unknown): Project3D {
     let id = typeof raw.id === 'string' && raw.id ? raw.id.slice(0, 200) : `L${k + 1}`;
     while (loadIds.has(id)) id = `${id}'`;
     loadIds.add(id);
+    const inCase = loadCase(raw.case, what);
+    const load = parseLoad(raw, id, what);
+    return { ...load, case: inCase } as ProjectLoad3D;
+  });
+
+  function parseLoad(raw: Json, id: string, what: string): ProjectLoad3D {
     switch (raw.kind) {
       case 'nodal':
         return {
@@ -409,7 +440,7 @@ export function parseProject3D(data: unknown): Project3D {
       default:
         return fail(`${what} has an unknown kind.`);
     }
-  });
+  }
 
   const customSections: CustomSection3D[] = list(data.customSections, 'customSections').map(
     (raw, k) => {
@@ -435,6 +466,35 @@ export function parseProject3D(data: unknown): Project3D {
   const kz = optNum(design.kz, 'Effective length factor kz') ?? k;
   const ky = optNum(design.ky, 'Effective length factor ky') ?? k;
 
+  const combinationIds = new Set<string>();
+  const combinations: LoadCombination3D[] = list(data.combinations, 'combinations').map(
+    (raw, k) => {
+      if (!isObject(raw)) return fail(`Combination ${k + 1} is malformed.`);
+      const what = `Combination ${k + 1}`;
+      const id = str(raw.id, `${what} id`);
+      if (combinationIds.has(id) || caseIds.has(id)) {
+        fail(`Combination "${id}" has the id of another combination or load case.`);
+      }
+      combinationIds.add(id);
+      if (!isObject(raw.factors)) return fail(`${what} needs factors: { "case id": factor, … }.`);
+      const factors: Record<string, number> = {};
+      for (const [caseId, value] of Object.entries(raw.factors)) {
+        if (!caseIds.has(caseId))
+          fail(`${what} refers to load case "${caseId}", which does not exist.`);
+        factors[caseId] = num(value, `${what} factor on "${caseId}"`);
+      }
+      return {
+        id,
+        name: raw.name === undefined ? id : str(raw.name, `${what} name`),
+        kind:
+          raw.kind === undefined
+            ? 'strength'
+            : oneOf(raw.kind, ['strength', 'service'] as const, `${what} kind`),
+        factors,
+      };
+    },
+  );
+
   const project: Project3D = {
     version: 1,
     kind: 'space',
@@ -456,8 +516,24 @@ export function parseProject3D(data: unknown): Project3D {
       laterallyRestrained: design.laterallyRestrained === true,
       kz: kz > 0 ? kz : 1,
       ky: ky > 0 ? ky : 1,
+      deflectionLimit: (() => {
+        const v = optNum(design.deflectionLimit, 'Deflection limit');
+        return v !== undefined && v > 0 ? v : (DEFAULT_DESIGN_3D.deflectionLimit as number);
+      })(),
     },
+    loadCases,
+    combinations,
   };
+  if (data.selfWeightCase !== undefined && data.selfWeightCase !== null) {
+    project.selfWeightCase = loadCase(data.selfWeightCase, 'Self-weight');
+  }
+  if (data.modalMass !== undefined && data.modalMass !== null) {
+    const id = str(data.modalMass, 'Modal mass source');
+    if (!caseIds.has(id) && !combinationIds.has(id)) {
+      fail(`The modal mass source "${id}" is not a load case or combination.`);
+    }
+    project.modalMass = id;
+  }
   if (typeof data.description === 'string' && data.description) {
     project.description = data.description.slice(0, 600);
   }
