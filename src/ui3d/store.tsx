@@ -4,6 +4,7 @@ import type { Project3D } from '../model3d';
 import {
   estimatedEquations,
   initialState3D,
+  selectResults,
   reducer3D,
   solveExtras3D,
   solveProject3D,
@@ -45,14 +46,26 @@ export function StoreProvider3D({
     const timer = window.setTimeout(() => setDelayed(solveProject3D(project)), ANALYSIS_DELAY);
     return () => window.clearTimeout(timer);
   }, [project, immediate]);
-  const solution = useMemo<Solution3D>(
+  const base = useMemo<Solution3D>(
     () =>
       direct ??
       (delayed && delayed.project === project
         ? delayed
-        : { project, result: null, design: {}, error: null, pending: true }),
+        : {
+            project,
+            result: null,
+            all: null,
+            shown: null,
+            envelope: null,
+            design: {},
+            error: null,
+            pending: true,
+          }),
     [direct, delayed, project],
   );
+  // Which case, combination or envelope is shown: a view setting, no re-analysis.
+  const shownSet = state.view.results;
+  const solution = useMemo(() => selectResults(base, shownSet), [base, shownSet]);
   // Only the switches matter, not which mode is being shown.
   const { modal, influence } = state.advanced;
   const extras = useMemo(

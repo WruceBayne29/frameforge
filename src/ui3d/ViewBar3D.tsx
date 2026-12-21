@@ -1,4 +1,4 @@
-import { isPlane } from '../model3d';
+import { isPlane, resultSets } from '../model3d';
 import { DIAGRAMS_3D, FIELDS_3D } from './format3d';
 import { PLANE_DIAGRAMS, useStore3D } from './store';
 import type { CameraPreset, ViewOptions3D } from './store';
@@ -13,6 +13,52 @@ const TOGGLES: Array<{ key: Toggle; label: string; title: string }> = [
   { key: 'labels', label: 'Labels', title: 'Show node and element ids' },
   { key: 'grid', label: 'Grid', title: 'Show the ground grid' },
 ];
+
+/**
+ * Which results are shown: one load case, one combination, or the envelope of the
+ * combinations. Hidden when the model has a single case and no combinations.
+ */
+export function ResultsPicker3D({ className = 'results-picker' }: { className?: string }) {
+  const { state, dispatch, solution } = useStore3D();
+  const project = state.project;
+  const sets = resultSets(project);
+  if (sets.length <= 1) return null;
+  const cases = sets.filter((s) => s.kind === 'case');
+  const combos = sets.filter((s) => s.kind === 'combination');
+  const value = solution.shown?.key ?? state.view.results;
+  return (
+    <select
+      className={className}
+      aria-label="Results shown"
+      title="Show the results of one load case, one combination, or the envelope (max / min over the combinations)"
+      value={sets.some((s) => s.key === value) || value === 'envelope' ? value : 'auto'}
+      onChange={(e) => dispatch({ type: 'view', view: { results: e.target.value } })}
+    >
+      {!sets.some((s) => s.key === value) && value !== 'envelope' && (
+        <option value="auto">Results…</option>
+      )}
+      <optgroup label="Load cases">
+        {cases.map((s) => (
+          <option key={s.key} value={s.key}>
+            {s.name}
+          </option>
+        ))}
+      </optgroup>
+      {combos.length > 0 && (
+        <optgroup label="Combinations">
+          {combos.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.limit === 'service' ? 'SLS' : 'ULS'} · {s.name}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      <option value="envelope">
+        Envelope ({combos.length > 0 ? `${combos.length} combinations` : 'all cases'})
+      </option>
+    </select>
+  );
+}
 
 /** What the 3D viewer shows: member diagrams, contours and overlays. */
 export function ViewBar3D({ onImage }: { onImage: () => void }) {
@@ -29,6 +75,7 @@ export function ViewBar3D({ onImage }: { onImage: () => void }) {
   ];
   return (
     <div className="viewbar">
+      <ResultsPicker3D />
       {members.length > 0 && (
         <div className="segmented" role="group" aria-label="Member force diagram">
           <button

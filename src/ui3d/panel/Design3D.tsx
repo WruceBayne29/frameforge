@@ -2,7 +2,7 @@ import { STEEL_GRADES } from '../../design-codes';
 import { checkLabel3D, utilisationColor } from '../../model3d';
 import type { MemberDesign3D, Project3D } from '../../model3d';
 import { NumberField, Row } from '../fields3d';
-import { fmt } from '../format3d';
+import { fmt, mm } from '../format3d';
 import { isSelected } from '../state';
 import { useStore3D } from '../store';
 import { usePage } from './Pager';
@@ -52,6 +52,17 @@ function Settings() {
         />
         Compression flanges laterally restrained (no lateral-torsional buckling)
       </label>
+      <Row
+        label="Deflection limit (span /)"
+        hint="IS 800 Table 6: span/300 for elements not susceptible to cracking"
+      >
+        <NumberField
+          value={p.design.deflectionLimit ?? 300}
+          min={1}
+          label="Deflection limit, span divided by"
+          onCommit={(deflectionLimit) => edit({ deflectionLimit })}
+        />
+      </Row>
       <p className="muted">A member can override K in Properties.</p>
     </>
   );
@@ -65,6 +76,11 @@ function Breakdown({ id, design }: { id: string; design: MemberDesign3D }) {
       <h4>
         {id} · {design.section}
       </h4>
+      {design.governing && (
+        <p>
+          Governing: <strong>{design.governing.name}</strong>
+        </p>
+      )}
       <p className="muted">
         Class {r.sectionClass}, ε = {r.epsilon.toFixed(3)}; KL/r = {r.slendernessZ.toFixed(0)} (z-z,
         K = {design.kz}) and {r.slendernessY.toFixed(0)} (y-y, K = {design.ky}).
@@ -102,6 +118,41 @@ function Breakdown({ id, design }: { id: string; design: MemberDesign3D }) {
           </table>
         </div>
       )}
+      {design.perSet && design.perSet.length > 1 && (
+        <div className="table-scroll">
+          <table className="data compact" aria-label={`Utilisation of ${id} per combination`}>
+            <thead>
+              <tr>
+                <th>Strength combination</th>
+                <th>Ratio</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...design.perSet]
+                .sort((a, b) => b.utilisation - a.utilisation)
+                .map((x) => (
+                  <tr key={x.key}>
+                    <td>{x.name}</td>
+                    <td>
+                      <span
+                        className="badge"
+                        style={{ background: utilisationColor(x.utilisation) }}
+                      >
+                        {x.utilisation.toFixed(2)}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {design.deflection && (
+        <p className={design.deflection.ratio > 1 ? 'warning' : 'muted'}>
+          Deflection {mm(design.deflection.value)} mm under {design.deflection.name}; allowed{' '}
+          {mm(design.deflection.allowed)} mm; ratio {design.deflection.ratio.toFixed(2)}.
+        </p>
+      )}
       {r.warnings.map((w) => (
         <p key={w} className="warning">
           {w}
@@ -124,6 +175,7 @@ export function Design3D() {
   const worst = checked[0]?.design?.result.utilisation ?? 0;
   const sel = state.selection;
   const focus = sel?.kind === 'member' && sel.ids.length === 1 ? sel.ids[0] : null;
+  const multi = Object.values(design).some((d) => d.perSet && d.perSet.length > 1);
 
   return (
     <>
@@ -170,7 +222,9 @@ export function Design3D() {
                   <th>Member</th>
                   <th>Section</th>
                   <th>Governing check</th>
+                  {multi && <th>Combination</th>}
                   <th>Ratio</th>
+                  <th title="Deflection / allowed, under the service combinations">δ ratio</th>
                 </tr>
               </thead>
               <tbody>
@@ -196,6 +250,7 @@ export function Design3D() {
                             ? 'No load'
                             : 'Custom section (not checked)'}
                       </td>
+                      {multi && <td className="muted">{d?.governing?.name ?? '–'}</td>}
                       <td>
                         {d ? (
                           <span
@@ -203,6 +258,18 @@ export function Design3D() {
                             style={{ background: utilisationColor(d.result.utilisation) }}
                           >
                             {d.result.utilisation.toFixed(2)}
+                          </span>
+                        ) : (
+                          '–'
+                        )}
+                      </td>
+                      <td title={d?.deflection ? `under ${d.deflection.name}` : undefined}>
+                        {d?.deflection ? (
+                          <span
+                            className="badge"
+                            style={{ background: utilisationColor(d.deflection.ratio) }}
+                          >
+                            {d.deflection.ratio.toFixed(2)}
                           </span>
                         ) : (
                           '–'
@@ -220,9 +287,13 @@ export function Design3D() {
             about z-z with lateral-torsional buckling and about y-y (cl. 8.2), shear along the web
             and across the flanges (cl. 8.4, with the high-shear reduction of cl. 9.2.2), and
             combined axial force + biaxial bending (cl. 9.3.1.1, 9.3.2). Mz is major-axis bending
-            (an upright ISMB / ISMC has Iz = Izz). <strong>Torsion is not checked.</strong> Members
-            with custom sections are skipped. Click a member for the full breakdown. This is a
-            learning tool, not a substitute for a checked design.
+            (an upright ISMB / ISMC has Iz = Izz). Every strength (ULS) combination is checked and
+            the governing one is reported; without combinations, each load case is checked as it is.
+            The deflection ratio is the largest member deflection under the service (SLS)
+            combinations over span / {project.design.deflectionLimit ?? 300}.{' '}
+            <strong>Torsion is not checked.</strong> Members with custom sections are skipped. Click
+            a member for the full breakdown. This is a learning tool, not a substitute for a checked
+            design.
           </p>
         </>
       )}

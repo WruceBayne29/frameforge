@@ -2,15 +2,17 @@ import { useState } from 'react';
 import { Advanced3D } from './panel/Advanced3D';
 import { Design3D } from './panel/Design3D';
 import { Generate3D } from './panel/Generate3D';
+import { LoadCases3D } from './panel/LoadCases3D';
 import { Properties3D } from './panel/Properties3D';
 import { Results3D } from './panel/Results3D';
 import { Tables3D } from './panel/Tables3D';
 
-type Tab = 'properties' | 'tables' | 'generate' | 'results' | 'design' | 'advanced';
+type Tab = 'properties' | 'tables' | 'loads' | 'generate' | 'results' | 'design' | 'advanced';
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'properties', label: 'Properties' },
   { id: 'tables', label: 'Tables' },
+  { id: 'loads', label: 'Load cases' },
   { id: 'generate', label: 'Generate' },
   { id: 'results', label: 'Results' },
   { id: 'design', label: 'Design' },
@@ -52,6 +54,7 @@ export function SidePanel3D() {
         <div className="panel-body" role="tabpanel">
           {tab === 'properties' && <Properties3D />}
           {tab === 'tables' && <Tables3D />}
+          {tab === 'loads' && <LoadCases3D />}
           {tab === 'generate' && <Generate3D />}
           {tab === 'results' && <Results3D />}
           {tab === 'design' && <Design3D />}

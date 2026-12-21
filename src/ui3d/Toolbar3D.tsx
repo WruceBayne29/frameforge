@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { addNode, isPlane } from '../model3d';
+import { addNode, isPlane, projectCases } from '../model3d';
 import type { GlobalDirection, SolidFace } from '../model3d';
 import { NumberField, RestraintBoxes, SectionSelect3D } from './fields3d';
 import { LOAD_TOOL_TARGET, LOAD_TOOL_UNIT, applySupport, applyToolLoad } from './state';
@@ -263,6 +263,26 @@ export function Toolbar3D() {
 
         {tool === 'load' && (
           <>
+            {projectCases(state.project).length > 1 && (
+              <label>
+                Load case
+                <select
+                  value={
+                    projectCases(state.project).some((c) => c.id === o.loadCase)
+                      ? o.loadCase
+                      : projectCases(state.project)[0].id
+                  }
+                  aria-label="Load case of new loads"
+                  onChange={(e) => set({ loadCase: e.target.value })}
+                >
+                  {projectCases(state.project).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Load type
               <select

@@ -490,3 +490,62 @@ table.data.compact th {
     min-height: 130px;
   }
 }
+
+/* Load cases, combinations and the results picker */
+.results-picker {
+  max-width: 260px;
+  font-weight: 600;
+}
+
+.results-picker.wide {
+  max-width: none;
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.load-cases table input[type='text'] {
+  width: 100%;
+  min-width: 90px;
+  box-sizing: border-box;
+}
+
+.load-cases table.combinations input[type='text'] {
+  min-width: 140px;
+}
+
+.load-cases table.combinations input[type='number'] {
+  width: 58px;
+}
+
+.load-cases .button-row {
+  flex-wrap: wrap;
+}
+
+.load-cases label.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 6px;
+}
+
+.load-cases .small,
+.panel-body .small {
+  font-size: 12px;
+}
+
+@media (max-width: 860px) {
+  .results-picker {
+    max-width: 180px;
+  }
+}
+
+.load-cases .inline-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.load-cases .inline-pair select {
+  flex: 1;
+  min-width: 0;
+}

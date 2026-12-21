@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import {
+  assignLoadsToCase,
+  caseOf,
+  projectCases,
   addLoad,
   addMember,
   addNode,
@@ -573,6 +576,7 @@ function LoadsTable({ edit, rowProps }: TableProps) {
   const { state, dispatch } = useStore3D();
   const project = state.project;
   const { rows, pager } = usePage(project.loads);
+  const cases = projectCases(project);
   const known = (load: ProjectLoad3D) => {
     const kind = loadTargets(load).kind;
     const list =
@@ -592,6 +596,7 @@ function LoadsTable({ edit, rowProps }: TableProps) {
           <thead>
             <tr>
               <th>Load</th>
+              <th>Case</th>
               <th>Kind</th>
               <th>Targets</th>
               <th>Value</th>
@@ -602,6 +607,19 @@ function LoadsTable({ edit, rowProps }: TableProps) {
             {rows.map((l) => (
               <tr key={l.id} {...rowProps('load', l.id)}>
                 <td>{l.id}</td>
+                <td onClick={(e) => e.stopPropagation()}>
+                  <select
+                    aria-label={`Load case of ${l.id}`}
+                    value={caseOf(project, l)}
+                    onChange={(e) => edit(assignLoadsToCase(project, [l.id], e.target.value))}
+                  >
+                    {cases.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </td>
                 <td>{loadSummary3D(l)}</td>
                 <td>
                   <TextField

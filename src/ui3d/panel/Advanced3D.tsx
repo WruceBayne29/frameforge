@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { isPlane } from '../../model3d';
+import {
+  combinationFormula,
+  isPlane,
+  loadMasses,
+  modalMassFactors,
+  resultSets,
+} from '../../model3d';
 import type { Project3D } from '../../model3d';
 import type { InfluenceTarget3D } from '../../solver3d';
 import { NumberField, Row } from '../fields3d';
@@ -275,6 +281,8 @@ function Modal() {
   const set = (advanced: Partial<typeof state.advanced>) =>
     dispatch({ type: 'advanced', advanced });
   const masses = project.masses ?? [];
+  const sets = resultSets(project);
+  const loadMass = loadMasses(project).reduce((sum, m) => sum + m.mass, 0);
   return (
     <section aria-label="Modal analysis">
       <h3>Modal analysis</h3>
@@ -291,8 +299,37 @@ function Modal() {
         {masses.length > 0
           ? `, plus ${masses.length} lumped nodal mass${masses.length === 1 ? '' : 'es'}`
           : ''}
-        ; add lumped masses on a node in Properties. Beam members are subdivided so the higher modes
-        are accurate.
+        ; add lumped masses on a node in Properties. The downward loads of the mass source below add
+        load / g at the nodes. Beam members are subdivided so the higher modes are accurate.
+      </p>
+      <Row
+        label="Mass from loads"
+        hint="Downward (−Y) loads of this case or combination become mass (load / g)"
+      >
+        <select
+          aria-label="Modal mass source"
+          value={
+            project.modalMass && sets.some((x) => x.id === project.modalMass)
+              ? project.modalMass
+              : ''
+          }
+          onChange={(e) => {
+            const next = { ...project };
+            if (e.target.value) next.modalMass = e.target.value;
+            else delete next.modalMass;
+            dispatch({ type: 'edit', project: next });
+          }}
+        >
+          <option value="">Dead + 25 % live (IS 1893-1 cl. 7.3.1)</option>
+          {sets.map((x) => (
+            <option key={x.key} value={x.id}>
+              {x.kind === 'case' ? 'Case' : 'Combination'}: {x.name}
+            </option>
+          ))}
+        </select>
+      </Row>
+      <p className="muted small">
+        Load mass: {fmt(loadMass)} t from {combinationFormula(project, modalMassFactors(project))}.
       </p>
       {modal && extras.modalError && <p className="warning">{extras.modalError}</p>}
       {modal && r && (
