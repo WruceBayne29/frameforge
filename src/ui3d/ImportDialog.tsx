@@ -336,7 +336,7 @@ export function ImportDialog({
               <strong>Ready:</strong> {counts.map(([n, noun]) => `${n} ${noun}`).join(' · ')}
               {` · ${(project.loadCases ?? []).length} load case${(project.loadCases ?? []).length === 1 ? '' : 's'}`}
               {(project.combinations ?? []).length > 0 &&
-                ` · ${(project.combinations ?? []).length} combinations`}
+                ` · ${(project.combinations ?? []).length} combination${(project.combinations ?? []).length === 1 ? '' : 's'}`}
               {project.plane === 'XY' ? ' · plane frame' : ' · 3D'}
               {project.selfWeight ? ' · self-weight' : ''}
               {result?.planeSuggested && project.plane !== 'XY' && (

@@ -291,7 +291,9 @@ export class ViewerEngine {
       () => this.buildModel(),
     );
     this.layer('supports', [project, view.supports, palette], () => this.buildSupports());
-    this.layer('loads', [project, view.loads, palette], () => this.buildLoads());
+    this.layer('loads', [project, view.loads, view.hiddenCases.join('\u0000'), palette], () =>
+      this.buildLoads(),
+    );
     this.layer(
       'results',
       [
@@ -302,6 +304,7 @@ export class ViewerEngine {
         view.diagram,
         view.diagramScale,
         view.reactions,
+        input.envelope,
         palette,
         input.selection,
       ],

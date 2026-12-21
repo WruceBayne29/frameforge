@@ -250,7 +250,17 @@ export function Design3D() {
                             ? 'No load'
                             : 'Custom section (not checked)'}
                       </td>
-                      {multi && <td className="muted">{d?.governing?.name ?? '–'}</td>}
+                      {multi && (
+                        <td className="muted">
+                          {d?.governing ? (
+                            <abbr title={d.governing.name}>
+                              {d.governing.key.slice(d.governing.key.indexOf(':') + 1)}
+                            </abbr>
+                          ) : (
+                            '–'
+                          )}
+                        </td>
+                      )}
                       <td>
                         {d ? (
                           <span
