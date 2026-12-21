@@ -232,3 +232,54 @@ members".
 67. **The viewer's label layer is its own stacking context.** CSS2DRenderer gives every label
     a depth-based z-index, which drew labels over the Import (and Help) dialogs; `isolation:
     isolate` on the layer keeps them below.
+
+### Load cases and combinations (branch `feat/load-cases`)
+
+68. **Combinations superpose displacements; member diagrams use the combined loads.** The
+    stiffness is factorised once and each primary case is one more substitution. A combination
+    is u = Σ γᵢ uᵢ (no solve); its member stations come from members rebuilt with the factored
+    member loads, so load positions and points of zero shear are those of the combination and
+    the result equals a direct solve of the summed loads (tested to 1e-10). Superposing
+    already-computed station arrays was rejected: each case has its own sections.
+69. **Each case still runs `prepareSystem`** (elements rebuilt with that case's loads) to get
+    its right-hand side and member loads; only the factorisation is shared. Rebuilding the
+    element stiffness per case costs little next to the factorisation for the model sizes here.
+70. **Envelope sections are the union of every result's sections, evaluated exactly** per
+    result (`lineForcesAt`), so one combination's peak at another's load position is caught.
+    Displacements are not enveloped; the viewer shows no deflected shape or contours with the
+    envelope.
+71. **Old files open as one case "Case 1" (type other) with no combinations; new models start
+    with one "Dead" case.** Without combinations the design and deflection checks use each
+    case as it is, which reproduces the old design results exactly (the 2D-equivalence design
+    suite is unchanged). `analyzeProject3D` keeps its meaning (every load at factor 1).
+72. **Templates: the common 1.2 (DL + LL ± WL) form of IS 800 Table 4**, not the leading /
+    accompanying split (1.05 LL, 0.6 WL); EL forms from IS 1893-1 cl. 6.3.2.2; service
+    DL + 0.8 LL ± 0.8 WL/EL. All dead cases act as one DL and all live cases as one LL; each
+    wind or seismic case is its own lateral action with both signs; "other" cases are left out
+    and the user is told. The generated set replaces the existing one (Undo restores it).
+73. **Deflection check added: span / 300 under the service combinations** (IS 800 Table 6),
+    editable per project; it is reported beside the strength utilisation and fails a member in
+    the PDF when exceeded, but the utilisation colours stay the strength value.
+74. **Modal mass from loads: dead + 25 % live by default** (IS 1893-1 cl. 7.3.1), or a chosen
+    case or combination; only downward −Y loads add mass. Old models (one "other" case) get no
+    extra mass, so their frequencies are unchanged.
+75. **STAAD: every LOAD n becomes case `LCn`, every LOAD COMBINATION combination `LCn`.**
+    LOADTYPE sets the type; a combination with all factors ≤ 1 is read as serviceability (STAAD
+    has no limit-state flag). The first plain `SELFWEIGHT Y -1` sets the self-weight case; later
+    ones become line loads in their own cases. SRSS combinations and REPEAT LOAD are warned
+    about and skipped.
+76. **CSV: a `case` column, optional `cases` and `combinations` tables.** Without a cases
+    table, case column values create cases with a type guessed from the name (DL, LL, WL, EL …);
+    blank rows go to "Case 1". The combinations table is wide (one factor column per case),
+    the form a spreadsheet produces.
+77. **Breaking: results JSON version 2 and `--set` replace `--load-case`.** Importing one STAAD
+    case no longer makes sense when all are kept; the full output nests each set under
+    `results["case:…"|"combo:…"]` and adds the envelope, and `set` returns one set in the old
+    flat shape.
+78. **The scene rebuilds the load layer when cases are hidden and the results layer when the
+    envelope is chosen** — both were missed at first (switching from the first combination to
+    the envelope keeps the same base result); the e2e run caught it.
+79. **The building-frame example now fails some members (15 of 36 at up to 1.10)** under the
+    factored combinations. Its loads were service-level before; it was kept as an honest
+    illustration of what factored combinations do rather than resized.
+

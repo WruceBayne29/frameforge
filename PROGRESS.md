@@ -1,6 +1,43 @@
 # Progress
 
-## Current work: bring your own model (branch `feat/model-import`)
+## Current work: load cases and combinations (branch `feat/load-cases`)
+
+Goal: several primary load cases, combinations and envelopes. Stacked on PR #3
+(`feat/model-import`, unmerged), so PR #4 targets that branch. Done:
+
+- [x] **Model and files**: `loadCases` (dead / live / wind / seismic / other), `load.case`,
+  `combinations` (strength / service, factors per case), `selfWeightCase`, `modalMass`,
+  `design.deflectionLimit`; old files open as one case "Case 1"; schema, migration and round
+  trip tested.
+- [x] **Solver** (`solver3d/cases.ts`): one factorisation, one substitution per case,
+  combinations by superposition, envelopes. Tests: each case equals its own analysis;
+  one-case models unchanged; combinations equal direct solves to 1e-10 on five examples;
+  envelope equals brute force.
+- [x] **Templates** (IS 800 Table 4, IS 875-5 cl. 6.3, IS 1893-1 cl. 6.3.2.2), editable.
+- [x] **Design** on every strength combination with the governing one per member; deflection
+  check (span/300) on service combinations; 2D-equivalence design suite unchanged.
+- [x] **Modal mass** from a case / combination (default dead + 25 % live).
+- [x] **UI**: Load cases tab (cases, visibility, active case, self-weight case, combinations
+  table, template button), results picker (case / combination / envelope), envelope diagrams
+  and tables, case selectors on loads, governing combination and δ ratio in Design, modal mass
+  source in Advanced.
+- [x] **Importers / API / CLI**: STAAD keeps every LOAD n and LOAD COMBINATION; CSV `case`
+  column plus cases and combinations tables; results JSON v2 with `set` / `--set` (replaces
+  `--load-case`).
+- [x] **Examples**: building frame (DL, LL, WL X, WL Z) and plane portal frame (DL, LL, WL)
+  with generated combinations.
+- [x] **PDF**: cases and combinations, envelope section, governing combination and deflection
+  columns.
+- [x] **e2e**: 179 / 179 on `npm run build && npx vite preview` (37 new or changed checks).
+- [x] **Docs**: README, THEORY_3D §11, IMPORT.md (v2, `--set`, CSV case tables), DECISIONS
+  68–79.
+
+**Status:** done. 1,469 tests (43 files) pass; coverage 98.9 % statements, 95.6 % branches;
+`npm run check`, `format:check` and `coverage` pass. PR #4 is ready for review and must not be
+merged by an agent. Preview config `frameforge-load-cases` (port 5193) runs the worktree
+`.claude/worktrees/load-cases`.
+
+## Done: bring your own model (branch `feat/model-import`, PR #3 open)
 
 Goal: let users bring nodes and members in from the output of other software. FrameForge is a
 static site, so the "API" is a set of input routes that all end in the same validation as a

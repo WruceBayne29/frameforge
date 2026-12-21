@@ -67,6 +67,20 @@ shell and elasticity benchmarks.
 - Unstable structures are caught and explained ("mechanism detected at node N4, translation
   along Y") instead of returning garbage
 
+**Load cases and combinations**
+
+- Primary load cases (dead, live, wind, seismic, other); every load and the self-weight belong
+  to one, and loads can be shown or hidden by case
+- Combinations as factors on cases (linear superposition), written by hand or generated from
+  the case types: 1.5 (DL + LL); 1.2 (DL + LL ± WL), 1.5 (DL ± WL), 0.9 DL ± 1.5 WL and the
+  same with EL (IS 800:2007 Table 4, IS 875-5 cl. 6.3, IS 1893-1 cl. 6.3.2.2); DL + LL,
+  DL + 0.8 LL ± 0.8 WL/EL, DL ± WL/EL at service
+- The stiffness is factorised once and each case is one more solve; combinations cost no
+  further solve
+- Show one case, one combination or the envelope (max / min of every member force along the
+  member, and of every reaction, with the combination that gives each)
+- Files of earlier versions open as one case, "Case 1"
+
 **Steel design — IS 800:2007**
 
 - Built-in table of 25 rolled sections (ISMB 100–600, ISMC 75–400)
@@ -74,13 +88,16 @@ shell and elasticity benchmarks.
   lateral-torsional buckling, shear along the web and across the flanges (with the high-shear
   reduction), and the biaxial interaction checks of cl. 9.3.1.1 and 9.3.2.2
 - One effective length factor per axis for the project, with per-member overrides
+- Checked under every strength combination: the governing combination and its utilisation per
+  member; a deflection check (span / 300, editable) under the service combinations
 - Utilisation ratio as a colour on every member, with the full check breakdown per member
 
 **Beyond statics**
 
 - Modal analysis: natural frequencies, effective modal masses and animated 3D mode shapes from
   consistent mass matrices (beams with torsional inertia, trusses, plates, solids) plus lumped
-  nodal masses, solved by subspace iteration on the sparse factorisation
+  nodal masses and the gravity loads of a chosen case or combination (default dead + 25 % live),
+  solved by subspace iteration on the sparse factorisation
 - Influence lines for reactions, displacements and the six internal forces at any section, for a
   unit load moving along the beams — one factorisation, one solve per load position
 
@@ -112,14 +129,16 @@ Models from other software come in through one validated format
   line number before anything is created.
 - **STAAD.Pro.** Open a `.std` file. FrameForge reads joint and member generation with REPEAT,
   ISMB / ISMC tables, PRIS sections, constants, releases, supports, joint and member loads,
-  self-weight, SET Z UP and a choice of load case. Anything it cannot use is listed as a
+  self-weight, SET Z UP, every `LOAD n` case and every `LOAD COMBINATION`. Anything it cannot use is listed as a
   warning.
 - **By URL.** `?model=<https url to .json, .std or a CSV bundle>` opens a model on load, for
   example [a STAAD portal frame](https://wrucebayne29.github.io/frameforge/?model=samples/portal-frame.std).
 - **JavaScript.** `window.frameforge.load / importCsv / importStd / analyze / getModel`, plus
   the same requests by `postMessage` from a page that embeds FrameForge in an iframe.
 - **Headless.** `npx tsx scripts/analyze.ts model.std > results.json` runs the same solver in
-  Node and prints displacements, reactions and member forces as JSON.
+  Node and prints displacements, reactions and member forces of every case and combination,
+  and the envelope, as JSON (`--set U1` or `analyze({ set: 'U1' })` for one). This replaced
+  the earlier `--load-case` option, and the results JSON is now version 2.
 
 ## Screenshots
 
@@ -442,8 +461,8 @@ clean, coverage thresholds enforced in CI, and lint + tests + build run before e
 ## Limitations
 
 - Linear elastic, small displacements; no P-Δ, buckling analysis, cracking or yielding.
-- One load case; no load combinations — enter factored loads directly. STAAD imports bring in
-  one load case at a time; plates, offsets, springs and floor loads in a `.std` file are skipped
+- Combinations are linear superposition (no P-Δ, so no load-dependent effects). STAAD imports
+  skip SRSS combinations, `REPEAT LOAD`, plates, offsets, springs and floor loads
   with a warning.
 - The IS 800 check uses the largest values along each member (not the concurrent values at one
   section), the analysis loads as design loads, and the simplified linear section interaction.
@@ -471,7 +490,7 @@ It is a learning tool. Do not use it as the sole basis for a real design.
 - [x] 3D space frames, space trusses, plates and solids
 - [x] One 3D app with a plane-frame mode; biaxial IS 800 checks, 3D modal analysis, influence
       lines and PDF report
-- [ ] Load cases and combinations with IS 875 / IS 800 load factors
+- [x] Load cases and combinations with IS 875 / IS 800 load factors, envelopes
 - [ ] Angle and hollow sections; built-up members
 - [ ] Settlements and spring supports in the editor (the solver supports them)
 - [ ] Second-order (P-Δ) analysis and linear buckling
