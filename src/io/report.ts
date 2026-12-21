@@ -21,6 +21,8 @@ import {
 } from '../model3d';
 import type { DiagramKind3D, MemberDesign3D, Project3D, ProjectLoad3D } from '../model3d';
 import { combinationFormula, projectCases, projectCombinations } from '../model3d';
+import type { ProjectResults3D } from '../model3d';
+import type { EnvelopeForce } from '../solver3d';
 import type { AnalysisResult3D, ModalResult3D, Station3D, Vec3 } from '../solver3d';
 
 export interface ReportImage {
@@ -45,6 +47,8 @@ export interface ReportInput3D {
   shareUrl?: string;
   /** Name of the load case or combination the results are for. */
   shownSet?: string;
+  /** Every case and combination; adds the envelope section when there are several sets. */
+  all?: ProjectResults3D | null;
   /** Compress the PDF streams (default true; tests read the text uncompressed). */
   compress?: boolean;
 }
@@ -1369,6 +1373,47 @@ export function buildReport3D(input: ReportInput3D): jsPDF {
   }
 
   // ---- Diagrams ----
+  // ---- Envelope ----
+  const all = input.all;
+  if (all && all.sets.length > 1 && project.members.length > 0) {
+    heading('Envelope over the combinations');
+    const setName = (k: number) => all.sets.find((x) => x.key === all.envelopeKeys[k])?.id ?? '';
+    const combos = all.sets.some((x) => x.kind === 'combination');
+    paragraph(
+      `Largest and smallest member forces and reactions over ${all.envelopeKeys.length} ` +
+        `${combos ? 'combinations' : 'load cases'}, with the one that gives each (by id; see the ` +
+        'load combinations in section 1).',
+    );
+    const forces: EnvelopeForce[] = plane ? ['N', 'Vy', 'Mz'] : ['N', 'Vy', 'Vz', 'T', 'My', 'Mz'];
+    const cell = (e: { value: number; set: number }) => `${num(e.value)} (${setName(e.set)})`;
+    table(
+      ['Member', ...forces.flatMap((f) => [`max ${f}`, `min ${f}`])],
+      project.members
+        .filter((m) => all.envelope.members[m.id])
+        .map((m) => {
+          const e = all.envelope.members[m.id];
+          return [m.id, ...forces.flatMap((f) => [cell(e.max[f]), cell(e.min[f])])];
+        }),
+      { what: 'members' },
+    );
+    const keys = (['fx', 'fy', 'fz', 'mx', 'my', 'mz'] as const).filter(
+      (k) => !plane || k === 'fx' || k === 'fy' || k === 'mz',
+    );
+    const reactionRows = Object.entries(all.envelope.reactions).flatMap(([node, r]) =>
+      (['max', 'min'] as const).map((pick) => [
+        pick === 'max' ? node : '',
+        pick,
+        ...keys.map(
+          (k) => `${num(r[pick][k])} (${setName(pick === 'max' ? r.maxSet[k] : r.minSet[k])})`,
+        ),
+      ]),
+    );
+    if (reactionRows.length > 0) {
+      subheading('Reaction envelope (kN, kNm)');
+      table(['Node', '', ...keys.map((k) => k.toUpperCase())], reactionRows, { what: 'rows' });
+    }
+  }
+
   heading('3. Diagrams');
   const scales = resultScales3D(project, result);
   if (project.members.length > 0) {
@@ -1420,25 +1465,52 @@ export function buildReport3D(input: ReportInput3D): jsPDF {
           ? ''
           : ' Mz is major-axis bending (Iz = Izz of the rolled section) and My minor-axis bending; ' +
             'biaxial interaction to cl. 9.3.1.1 (simplified) and 9.3.2.2. Torsion is not checked.') +
-        ' The analysis loads are used directly as design loads: apply load factors to the input if required.',
+        (projectCombinations(project).some((c) => c.kind === 'strength')
+          ? ' Every strength (ULS) combination is checked; the governing one is listed per member.'
+          : ' The analysis loads are used directly as design loads: apply load factors to the input if required.') +
+        (checked.some((m) => design[m.id].deflection)
+          ? ` Deflection: largest member deflection under the ${projectCombinations(project).some((c) => c.kind === 'service') ? 'service (SLS) combinations' : 'load cases'} against span / ${num(project.design.deflectionLimit ?? 300)} (IS 800 Table 6).`
+          : ''),
     );
     figure('Utilisation ratio per member', plane ? 84 : 96, { utilisation: true });
+    const multi = checked.some((m) => (design[m.id].perSet?.length ?? 0) > 1);
+    const deflection = checked.some((m) => design[m.id].deflection);
     table(
-      ['Member', 'Section', 'Class', 'Governing check', 'Clause', 'Ratio', 'Status'],
+      [
+        'Member',
+        'Section',
+        'Class',
+        'Governing check',
+        'Clause',
+        ...(multi ? ['Combination'] : []),
+        'Ratio',
+        ...(deflection ? ['Deflection'] : []),
+        'Status',
+      ],
       checked.map((m) => {
-        const d = design[m.id].result;
+        const md = design[m.id];
+        const d = md.result;
         const g = d.checks.find((c) => c.id === d.governing);
+        const deflects = md.deflection;
         return [
           m.id,
           m.section,
           d.sectionClass,
           g?.name ?? 'no load',
           g?.clause ?? '-',
+          ...(multi ? [md.governing?.name ?? '-'] : []),
           d.utilisation.toFixed(2),
-          d.ok ? 'OK' : 'FAIL',
+          ...(deflection ? [deflects ? deflects.ratio.toFixed(2) : '-'] : []),
+          d.ok && (!deflects || deflects.ratio <= 1) ? 'OK' : 'FAIL',
         ];
       }),
-      { fail: (row) => !design[checked[row].id].result.ok, what: 'members' },
+      {
+        fail: (row) => {
+          const md = design[checked[row].id];
+          return !md.result.ok || (md.deflection?.ratio ?? 0) > 1;
+        },
+        what: 'members',
+      },
     );
     const detail: RowInput[] = [];
     const failing: boolean[] = [];
