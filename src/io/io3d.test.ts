@@ -57,7 +57,16 @@ describe('3D project files', () => {
     });
     expect(p.nodes[0].z).toBe(0);
     expect(p.materials.map((m) => m.name)).toEqual(['Steel', 'Concrete M25']);
-    expect(p.design).toEqual({ grade: 'E250', laterallyRestrained: false, kz: 1, ky: 1 });
+    expect(p.design).toEqual({
+      grade: 'E250',
+      laterallyRestrained: false,
+      kz: 1,
+      ky: 1,
+      deflectionLimit: 300,
+    });
+    // No load cases in the file: one case, "Case 1", and no combinations.
+    expect(p.loadCases).toEqual([{ id: 'C1', name: 'Case 1', type: 'other' }]);
+    expect(p.combinations).toEqual([]);
   });
 
   it('reads plane mode and lumped masses', () => {
@@ -205,11 +214,18 @@ describe('3D project files', () => {
       mx: 0,
       my: 0,
       mz: 0,
+      case: 'C1',
     });
     expect(p.loads[1]).toMatchObject({ w2: 2, a: 0.1, b: 0.9, direction: 'localZ' });
     expect(p.loads[5]).toMatchObject({ kind: 'platePoint', xi: 0, eta: 0 });
     expect(p.loads[6]).toMatchObject({ kind: 'face', face: 2, direction: 'normal', p: 9 });
-    expect(p.design).toEqual({ grade: 'E350', laterallyRestrained: true, kz: 1, ky: 1 });
+    expect(p.design).toEqual({
+      grade: 'E350',
+      laterallyRestrained: true,
+      kz: 1,
+      ky: 1,
+      deflectionLimit: 300,
+    });
     // parsing is idempotent
     expect(parseProject3D(JSON.parse(serializeProject3D(p)))).toEqual(p);
   });

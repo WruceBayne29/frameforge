@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import { isPlane, resultPeaks3D } from '../../model3d';
+import { combinationFormula, isPlane, resultPeaks3D } from '../../model3d';
+import { ENVELOPE_FORCES } from '../../solver3d';
+import type { EnvelopeForce } from '../../solver3d';
+import { ResultsPicker3D } from '../ViewBar3D';
 import type { AnalysisResult3D } from '../../solver3d';
 import { equilibriumError, fmt, mm } from '../format3d';
 import { isSelected } from '../state';
@@ -383,6 +386,120 @@ function SolidStresses({ r }: { r: AnalysisResult3D }) {
   );
 }
 
+const FORCE_UNITS: Record<EnvelopeForce, string> = {
+  N: 'kN',
+  Vy: 'kN',
+  Vz: 'kN',
+  T: 'kN·m',
+  My: 'kN·m',
+  Mz: 'kN·m',
+};
+
+/** Envelope of member forces and reactions over the combinations, with the governing ones. */
+function EnvelopeTables() {
+  const { state, solution } = useStore3D();
+  const rowProps = useRowProps();
+  const show = usePlaneColumns();
+  const all = solution.all as NonNullable<typeof solution.all>;
+  const env = all.envelope;
+  const setOf = (k: number) => all.sets.find((s) => s.key === all.envelopeKeys[k]);
+  const name = (k: number) => setOf(k)?.name ?? '';
+  /** Short id in the table, full name on hover. */
+  const from = (k: number) => <abbr title={name(k)}>{setOf(k)?.id ?? ''}</abbr>;
+  const plane = isPlane(state.project);
+  const forces = ENVELOPE_FORCES.filter((f) => !plane || f === 'N' || f === 'Vy' || f === 'Mz');
+  const [force, setForce] = useState<EnvelopeForce>('Mz');
+  const members = state.project.members.filter((m) => env.members[m.id]);
+  const { rows, pager } = usePage(members);
+  const reactionKeys = (['fx', 'fy', 'fz', 'mx', 'my', 'mz'] as const).filter((_, k) => show(k));
+  return (
+    <>
+      <p className="muted small">
+        Largest and smallest values over {all.envelopeKeys.length}{' '}
+        {all.sets.some((s) => s.kind === 'combination') ? 'combinations' : 'load cases'}, with the
+        one that gives each. Deflections are not enveloped: pick a case or combination.
+      </p>
+      <div className="segmented wide" role="tablist" aria-label="Envelope force">
+        {forces.map((f) => (
+          <button
+            key={f}
+            type="button"
+            role="tab"
+            aria-selected={force === f}
+            className={force === f ? 'active' : ''}
+            onClick={() => setForce(f)}
+          >
+            {f}
+          </button>
+        ))}
+      </div>
+      <div className="table-scroll">
+        <table className="data compact" aria-label="Member force envelope">
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>
+                max {force} ({FORCE_UNITS[force]})
+              </th>
+              <th>from</th>
+              <th>
+                min {force} ({FORCE_UNITS[force]})
+              </th>
+              <th>from</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((m) => {
+              const e = env.members[m.id];
+              return (
+                <tr key={m.id} {...rowProps('member', m.id)}>
+                  <td>{m.id}</td>
+                  <td>{fmt(e.max[force].value)}</td>
+                  <td className="muted">{from(e.max[force].set)}</td>
+                  <td>{fmt(e.min[force].value)}</td>
+                  <td className="muted">{from(e.min[force].set)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {pager}
+      <h4>Reaction envelope</h4>
+      <div className="table-scroll">
+        <table className="data compact" aria-label="Reaction envelope">
+          <thead>
+            <tr>
+              <th>Node</th>
+              <th />
+              {reactionKeys.map((k) => (
+                <th key={k}>
+                  {k} ({k.startsWith('f') ? 'kN' : 'kN·m'})
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(env.reactions).flatMap(([node, r]) =>
+              (['max', 'min'] as const).map((pick) => (
+                <tr key={`${node}-${pick}`} {...rowProps('node', node)}>
+                  <td>{pick === 'max' ? node : ''}</td>
+                  <td className="muted">{pick}</td>
+                  {reactionKeys.map((k) => (
+                    <td key={k} title={name(pick === 'max' ? r.maxSet[k] : r.minSet[k])}>
+                      {fmt(r[pick][k])}
+                    </td>
+                  ))}
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 export function Results3D() {
   const { state, solution } = useStore3D();
   const [view, setView] = useState<View>('summary');
@@ -419,9 +536,26 @@ export function Results3D() {
   ];
   const shown = views.filter((v) => v.show);
   const current = shown.some((v) => v.id === view) ? view : 'summary';
+  if (solution.envelope && solution.all) {
+    return (
+      <>
+        <h3>Results</h3>
+        <ResultsPicker3D className="results-picker wide" />
+        <EnvelopeTables />
+      </>
+    );
+  }
   return (
     <>
       <h3>Results</h3>
+      <ResultsPicker3D className="results-picker wide" />
+      {solution.shown && solution.all && solution.all.sets.length > 1 && (
+        <p className="muted small" aria-live="polite">
+          {solution.shown.kind === 'case' ? 'Load case' : 'Combination'}: {solution.shown.name}
+          {solution.shown.kind === 'combination' &&
+            ` = ${combinationFormula(p, solution.all.sets.find((x) => x.key === solution.shown?.key)?.factors ?? {})}`}
+        </p>
+      )}
       <div className="segmented wide" role="tablist" aria-label="Result table">
         {shown.map((v) => (
           <button

@@ -22,8 +22,6 @@ export interface ModelImportOptions {
   units?: Partial<Units>;
   /** Plane-frame choice for CSV and STAAD ('auto' / 'XY' / 'none'); JSON keeps its own. */
   plane?: PlaneOption;
-  /** STAAD only: the load case to import. */
-  loadCase?: number;
   name?: string;
 }
 

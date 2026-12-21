@@ -132,9 +132,10 @@ export function addDefaultLoad(
   project: Project3D,
   kind: NewLoadKind,
   ids: string[],
+  loadCase?: string,
 ): { project: Project3D; id: string } {
   const length = ids.length > 0 ? memberLength(project, ids[0]) : 0;
-  return addLoad(project, defaultLoad(kind, ids, length));
+  return addLoad(project, { ...defaultLoad(kind, ids, length), case: loadCase || undefined });
 }
 
 // ---- Materials and sections -------------------------------------------------------------

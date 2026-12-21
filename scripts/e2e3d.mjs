@@ -2,7 +2,8 @@
 // (3D and the converted 2D ones), tools, plane-frame mode with node dragging, generators, result
 // views, IS 800 design, modal analysis, influence lines, the PDF report, files, share links,
 // the migration of old 2D files / links / autosaves, importing models (Import dialog, STAAD
-// files, ?model= URLs, window.frameforge and postMessage), themes and the phone layout.
+// files, ?model= URLs, window.frameforge and postMessage), load cases, combinations and the
+// envelope, themes and the phone layout.
 // Usage: node scripts/e2e3d.mjs [url] [screenshot-dir]
 //   (default url: the live GitHub Pages site; screenshots go to a temporary folder)
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -856,7 +857,148 @@ try {
     `${Math.round(phoneBox.height)} px`,
   );
   await shot('09-phone');
+  await tab('Load cases').click();
+  await settle(300);
+  check(
+    'the Load cases tab fits a phone (no page scroll; tables scroll inside)',
+    !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) &&
+      (await page.locator('.viewbar select[aria-label="Results shown"]').isVisible()),
+  );
+  await shot('09b-phone-load-cases');
   await page.setViewportSize({ width: 1440, height: 900 });
+
+  // ---- 8b. Load cases, combinations, the results picker, the envelope ----
+  await page.selectOption('.example-picker', 'building-frame');
+  await settle(500);
+  const picker = page.locator('.viewbar select[aria-label="Results shown"]');
+  const pickerOptions = async () => picker.locator('option').allInnerTexts();
+  const options = await pickerOptions();
+  check(
+    'the results picker lists 4 cases, 22 combinations and the envelope',
+    options.length === 27 && options.at(-1).startsWith('Envelope (22'),
+    `${options.length} options`,
+  );
+  check(
+    'a model with combinations opens on the first combination',
+    (await picker.inputValue()) === 'combo:U1' && (await solved()),
+  );
+  await tab('Load cases').click();
+  await settle(200);
+  const casesTable = page.locator('table[aria-label="Load cases"] tbody tr');
+  const combosTable = page.locator('table[aria-label="Load combinations"] tbody tr');
+  check(
+    'the Load cases tab lists the cases and the combinations',
+    (await casesTable.count()) === 4 && (await combosTable.count()) === 22,
+    `${await casesTable.count()} cases, ${await combosTable.count()} combinations`,
+  );
+  await page.locator('select[aria-label="Type of the new load case"]').selectOption('seismic');
+  await settle(300);
+  check('a seismic case can be added', (await casesTable.count()) === 5);
+  const caseName = page.locator('input[aria-label="Name of load case EL"]');
+  await caseName.fill('EQ X');
+  await caseName.press('Enter');
+  await settle(200);
+  check(
+    'a case can be renamed',
+    (
+      await page.locator('select[aria-label="Load case for new loads"] option').allInnerTexts()
+    ).includes('EQ X'),
+  );
+  await button('.load-cases', 'Generate IS 800 combinations').click();
+  await settle(400);
+  const generated = (
+    await page
+      .locator('table[aria-label="Load combinations"] input[aria-label^="Name of combination"]')
+      .evaluateAll((inputs) => inputs.map((i) => i.value))
+  ).join(' | ');
+  check(
+    'the template adds the seismic forms',
+    (await combosTable.count()) === 22 + 6 + 4 &&
+      generated.includes('1.2 (Dead + Live + EQ X)') &&
+      generated.includes('0.9 Dead − 1.5 EQ X'),
+    `${await combosTable.count()} combinations`,
+  );
+  // The new case has no loads; a combination factor can be edited by hand.
+  const factor = page.locator('input[aria-label="Factor on Dead in 1.5 (Dead + Live)"]');
+  await factor.fill('1.35');
+  await factor.press('Enter');
+  await settle(300);
+  check(
+    'a combination factor can be edited',
+    (await page.locator('input[aria-label="Factor on Dead in 1.5 (Dead + Live)"]').inputValue()) ===
+      '1.35',
+  );
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  await settle(300);
+  // Hide the loads of a case.
+  const loadLabels = () => page.locator('.lbl3d.load').count();
+  const labelsShown = await loadLabels();
+  await page.locator('input[aria-label="Show the loads of Wind X"]').uncheck();
+  await settle(300);
+  const hiddenCount = await loadLabels();
+  check(
+    'the loads of a case can be hidden',
+    hiddenCount < labelsShown,
+    `${labelsShown} → ${hiddenCount}`,
+  );
+  await page.locator('input[aria-label="Show the loads of Wind X"]').check();
+  await shot('12-load-cases');
+
+  // Results of one case, one combination and the envelope.
+  await picker.selectOption('case:WLX');
+  await settle(400);
+  const windBase = await page.evaluate(() =>
+    [...document.querySelectorAll('.lbl3d.reaction')].map((e) => e.textContent).join(' '),
+  );
+  check('one load case can be shown', /Fx/.test(windBase), windBase.slice(0, 80));
+  await picker.selectOption('envelope');
+  await settle(500);
+  const legend = await page.locator('.legend3d').innerText();
+  check(
+    'the envelope shows max and min diagrams',
+    /Envelope of Mz/.test(legend) && (await page.locator('.lbl3d.diagram').count()) > 0,
+    legend.split('\n')[0],
+  );
+  await tab('Results').click();
+  await settle(200);
+  check(
+    'the Results tab shows the member force and reaction envelopes',
+    (await page.locator('table[aria-label="Member force envelope"] tbody tr').count()) > 0 &&
+      (await page.locator('table[aria-label="Reaction envelope"] tbody tr').count()) === 18,
+  );
+  await shot('13-envelope');
+  await tab('Design').click();
+  await settle(300);
+  const designHead = await page.locator('table[aria-label="Design summary"] thead').innerText();
+  const firstRow = await page
+    .locator('table[aria-label="Design summary"] tbody tr')
+    .first()
+    .innerText();
+  check(
+    'Design names the governing combination and the deflection ratio',
+    /Combination/.test(designHead) &&
+      /δ ratio/.test(designHead) &&
+      /\bU\d+\b/.test(firstRow) &&
+      (
+        await page
+          .locator('table[aria-label="Design summary"] tbody tr abbr')
+          .first()
+          .getAttribute('title')
+      )?.includes('Dead'),
+    firstRow.replace(/\s+/g, ' '),
+  );
+  await shot('14-design-governing');
+  // The load tool puts new loads in the chosen case.
+  await tool('Load').click();
+  check(
+    'the load tool offers the load cases',
+    (await page.locator('select[aria-label="Load case of new loads"] option').count()) === 5,
+  );
+  await tool('Select').click();
+  // A one-case model has no results picker.
+  await page.selectOption('.example-picker', 'plane-simple-beam');
+  await settle(400);
+  check('a one-case model has no results picker', (await picker.count()) === 0);
 
   // ---- 9a. Bring your own model: Import dialog, ?model=, JavaScript API, postMessage ----
   const dialog = page.locator('[data-testid="import-dialog"]');
@@ -866,8 +1008,10 @@ try {
   await button('[data-testid="import-dialog"]', 'Fill with example').click();
   await settle(200);
   check(
-    'the example tables preview as a plane frame',
-    /Ready: 4 nodes · 3 members · 2 supports · 2 loads · plane frame/.test(await preview()),
+    'the example tables preview as a plane frame with three cases and five combinations',
+    /Ready: 4 nodes · 3 members · 2 supports · 3 loads · 3 load cases · 5 combinations · plane frame/.test(
+      await preview(),
+    ),
     await preview(),
   );
   const nodesBox = dialog.locator('textarea[aria-label="Nodes table"]');
@@ -911,24 +1055,30 @@ try {
     'Open with a .std file shows it in the import dialog',
     (await dialog.count()) === 1 && /STAAD\.Pro input/.test(await dialog.innerText()),
   );
-  const caseSelect = dialog.locator('select[aria-label="Load case"]');
   check(
-    'a STAAD file with two load cases offers a choice',
-    (await caseSelect.locator('option').count()) === 2,
+    'a STAAD file keeps both load cases and its combination',
+    /2 load cases · 1 combination ·/.test(await preview()),
+    await preview(),
   );
   check(
     'unsupported STAAD commands are listed as warnings',
-    /Load combinations are not imported/.test(await preview()),
+    /Design commands .* are ignored/.test(await preview()),
   );
-  await caseSelect.selectOption('2');
-  await settle(200);
   await shot('11-import-staad');
   await button('[data-testid="import-dialog"]', 'Import').click();
   await settle(400);
   check(
-    'the chosen STAAD load case is imported and solves',
-    (await count('members')) === 3 && (await count('loads')) === 1 && (await solved()),
+    'every STAAD load case is imported and solves',
+    (await count('members')) === 3 && (await count('loads')) === 3 && (await solved()),
     await status(),
+  );
+  const staadSets = await page.locator('select[aria-label="Results shown"] option').allInnerTexts();
+  check(
+    'the STAAD cases and combination are in the results picker',
+    staadSets.some((t) => t.includes('DEAD + LIVE')) &&
+      staadSets.some((t) => t.includes('WIND ONLY')) &&
+      staadSets.some((t) => t.includes('DL + WL')),
+    staadSets.join(' | '),
   );
 
   const page5 = await context.newPage();
@@ -952,16 +1102,21 @@ try {
     const report = ff.importStd(
       'STAAD PLANE\nUNIT METER KN\nJOINT COORDINATES\n1 0 0 0; 2 4 0 0\nMEMBER INCIDENCES\n1 1 2\n' +
         'MEMBER PROPERTY INDIAN\n1 TABLE ST ISMB300\nCONSTANTS\nE 2E8 ALL\nSUPPORTS\n1 FIXED\n' +
-        'LOAD 1\nJOINT LOAD\n2 FY -10\n',
+        'LOAD 1 LOADTYPE Dead TITLE DL\nJOINT LOAD\n2 FY -10\n' +
+        'LOAD 2 LOADTYPE Live TITLE LL\nJOINT LOAD\n2 FY -4\n' +
+        'LOAD COMBINATION 3 ULS\n1 1.5 2 1.5\n',
     );
-    const results = ff.analyze();
+    const all = ff.analyze();
+    const results = all.results['case:LC1'];
+    const combo = ff.analyze({ set: 'ULS' });
+    const envelope = ff.analyze({ set: 'envelope' });
     let error = null;
     try {
       ff.importCsv({ nodes: 'id,x,y\n1,zero,0' });
     } catch (e) {
       error = e.errors;
     }
-    return { report, results, error, name: ff.getModel().name };
+    return { report, results, combo, envelope, keys: Object.keys(all.results), error };
   });
   check(
     'window.frameforge imports STAAD text and analyses it',
@@ -969,6 +1124,19 @@ try {
       Math.abs(api.results.reactions['1'].mz - 40) < 1e-6 &&
       Math.abs(api.results.members['1'].start.Mz + 40) < 1e-6,
     JSON.stringify(api.results.reactions['1']),
+  );
+  check(
+    'window.frameforge.analyze returns every case and combination',
+    api.keys.join(',') === 'case:LC1,case:LC2,combo:LC3',
+    api.keys.join(','),
+  );
+  check(
+    'analyze({ set }) returns one combination, or the envelope',
+    api.combo.set.key === 'combo:LC3' &&
+      Math.abs(api.combo.reactions['1'].mz - 1.5 * (10 + 4) * 4) < 1e-6 &&
+      api.envelope.set.key === 'envelope' &&
+      Math.abs(api.envelope.envelope.reactions['1'].max.mz - 84) < 1e-6,
+    JSON.stringify(api.combo.reactions?.['1']),
   );
   check(
     'window.frameforge reports import errors with line numbers',
@@ -1021,7 +1189,7 @@ try {
       ready,
       early,
       load,
-      fy: analysed?.result?.reactions?.A?.fy,
+      fy: analysed?.result?.results?.['case:C1']?.reactions?.A?.fy,
       ignored: replies.length === ignored,
     };
   });

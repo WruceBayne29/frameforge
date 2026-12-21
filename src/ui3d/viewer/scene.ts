@@ -21,6 +21,8 @@ import {
   type DiagramKind3D,
   type Project3D,
 } from '../../model3d';
+import type { EnvelopeResults } from '../envelope';
+import { caseOf } from '../../model3d/cases';
 import type { AnalysisResult3D, InfluenceLine3D } from '../../solver3d';
 import type {
   CameraPreset,
@@ -70,6 +72,8 @@ export interface SceneInput {
   design: Record<string, MemberDesign3D> | null;
   /** Influence line drawn along its load path, if any. */
   influence?: InfluenceLine3D | null;
+  /** Envelope shown: max and min member diagrams and reactions; no deflected shape. */
+  envelope?: EnvelopeResults | null;
   view: ViewOptions3D;
   selection: Selection3D | null;
   pending: string[];
@@ -287,7 +291,9 @@ export class ViewerEngine {
       () => this.buildModel(),
     );
     this.layer('supports', [project, view.supports, palette], () => this.buildSupports());
-    this.layer('loads', [project, view.loads, palette], () => this.buildLoads());
+    this.layer('loads', [project, view.loads, view.hiddenCases.join('\u0000'), palette], () =>
+      this.buildLoads(),
+    );
     this.layer(
       'results',
       [
@@ -298,6 +304,7 @@ export class ViewerEngine {
         view.diagram,
         view.diagramScale,
         view.reactions,
+        input.envelope,
         palette,
         input.selection,
       ],
@@ -936,7 +943,13 @@ export class ViewerEngine {
   private buildLoads(): THREE.Object3D[] {
     const { project, view, palette } = this.input as SceneInput;
     const sizes = this.sizes as Sizes;
-    this.loadSet = loadArrows(project, sizes.arrow);
+    // Loads of hidden load cases are not drawn.
+    const hidden = new Set(view.hiddenCases);
+    const shown =
+      hidden.size === 0
+        ? project
+        : { ...project, loads: project.loads.filter((l) => !hidden.has(caseOf(project, l))) };
+    this.loadSet = loadArrows(shown, sizes.arrow);
     if (!view.loads) return [];
     const set = this.loadSet;
     const out: Array<THREE.Object3D | null> = [
@@ -949,12 +962,29 @@ export class ViewerEngine {
 
   private buildResults(): THREE.Object3D[] {
     const input = this.input as SceneInput;
-    const { project, result, view, palette, selection } = input;
+    const { project, result, view, palette, selection, envelope } = input;
     if (!result) return [];
     const sizes = this.sizes as Sizes;
-    const scales = resultScales3D(project, result, view.deformScale, view.diagramScale);
+    // The envelope's diagrams share one scale, from whichever of max / min is larger.
+    const scaleFor = (r: AnalysisResult3D) =>
+      resultScales3D(project, r, view.deformScale, view.diagramScale);
+    let scales = scaleFor(result);
+    if (envelope) {
+      const a = scaleFor(envelope.max);
+      const b = scaleFor(envelope.min);
+      const pick = (x: number, y: number) => (x > 0 && y > 0 ? Math.min(x, y) : Math.max(x, y));
+      scales = {
+        deform: 0,
+        diagram: Object.fromEntries(
+          Object.keys(a.diagram).map((k) => [
+            k,
+            pick(a.diagram[k as DiagramKind3D], b.diagram[k as DiagramKind3D]),
+          ]),
+        ) as typeof scales.diagram,
+      };
+    }
     const out: Array<THREE.Object3D | null> = [];
-    if (view.deformed && project.members.length > 0) {
+    if (view.deformed && project.members.length > 0 && !envelope) {
       out.push(
         this.fatLines(
           deformedMemberSegments(project, result, scales.deform),
@@ -966,50 +996,54 @@ export class ViewerEngine {
     if (view.diagram !== 'none' && project.members.length > 0) {
       const kind: DiagramKind3D = view.diagram;
       const emphasise = new Set(selection?.kind === 'member' ? selection.ids : []);
-      const d = memberDiagram(project, result, kind, scales.diagram[kind], emphasise);
-      const main =
-        kind === 'N'
-          ? palette.tension
-          : kind === 'T'
-            ? palette.torsion
-            : kind.startsWith('V')
-              ? palette.shear
-              : palette.moment;
-      const negative = kind === 'N' ? palette.compression : main;
-      const fill = (array: Float32Array, css: string) => {
-        if (array.length === 0) return null;
-        const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.BufferAttribute(array, 3));
-        return new THREE.Mesh(
-          geometry,
-          new THREE.MeshBasicMaterial({
-            color: color(css),
-            transparent: true,
-            opacity: 0.3,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-      };
-      out.push(fill(d.positive, main), fill(d.negative, negative));
-      for (const bar of d.bars) {
-        const width = 2 + (7 * Math.abs(bar.value)) / Math.max(d.peak, 1e-12);
-        out.push(
-          this.fatLines(
-            new Float32Array([...bar.from, ...bar.to]),
-            bar.value >= 0 ? main : negative,
-            width,
-            0.75,
-          ),
-        );
+      for (const source of envelope ? [envelope.max, envelope.min] : [result]) {
+        const d = memberDiagram(project, source, kind, scales.diagram[kind], emphasise);
+        const main =
+          kind === 'N'
+            ? palette.tension
+            : kind === 'T'
+              ? palette.torsion
+              : kind.startsWith('V')
+                ? palette.shear
+                : palette.moment;
+        const negative = kind === 'N' ? palette.compression : main;
+        const fill = (array: Float32Array, css: string) => {
+          if (array.length === 0) return null;
+          const geometry = new THREE.BufferGeometry();
+          geometry.setAttribute('position', new THREE.BufferAttribute(array, 3));
+          return new THREE.Mesh(
+            geometry,
+            new THREE.MeshBasicMaterial({
+              color: color(css),
+              transparent: true,
+              opacity: 0.3,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          );
+        };
+        out.push(fill(d.positive, main), fill(d.negative, negative));
+        for (const bar of d.bars) {
+          const width = 2 + (7 * Math.abs(bar.value)) / Math.max(d.peak, 1e-12);
+          out.push(
+            this.fatLines(
+              new Float32Array([...bar.from, ...bar.to]),
+              bar.value >= 0 ? main : negative,
+              width,
+              0.75,
+            ),
+          );
+        }
+        out.push(this.fatLines(d.outline, main, 1.4, 0.9));
+        out.push(...this.labels(d.labels));
       }
-      out.push(this.fatLines(d.outline, main, 1.4, 0.9));
-      out.push(...this.labels(d.labels));
     }
     if (view.reactions) {
-      const set = reactionArrows(project, result, sizes.arrow, sizes.glyph * 1.2);
-      out.push(...this.arrowsMesh(set.arrows, palette.reaction, sizes.arrow * 0.22, false));
-      out.push(...this.labels(set.labels));
+      for (const source of envelope ? [envelope.max, envelope.min] : [result]) {
+        const set = reactionArrows(project, source, sizes.arrow, sizes.glyph * 1.2);
+        out.push(...this.arrowsMesh(set.arrows, palette.reaction, sizes.arrow * 0.22, false));
+        out.push(...this.labels(set.labels));
+      }
     }
     return out.filter((x): x is THREE.Object3D => !!x);
   }

@@ -1,3 +1,4 @@
+import { envelopeResults } from './envelope';
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import { colorMapCss, modeAsResult, moveNode, nodalField, resultPeaks3D } from '../model3d';
@@ -27,7 +28,16 @@ declare global {
 const GRADIENT = `linear-gradient(to top, ${[0, 0.25, 0.5, 0.75, 1].map((t) => colorMapCss(t)).join(', ')})`;
 
 /** Contour colour scale and diagram key, over the top-right of the viewer. */
-function Legend({ result, diagrams }: { result: AnalysisResult3D | null; diagrams: boolean }) {
+function Legend({
+  result,
+  diagrams,
+  envelope = 0,
+}: {
+  result: AnalysisResult3D | null;
+  diagrams: boolean;
+  /** Number of enveloped combinations when the envelope is shown. */
+  envelope?: number;
+}) {
   const { state } = useStore3D();
   const { project, view } = state;
   const field = useMemo(
@@ -38,6 +48,19 @@ function Legend({ result, diagrams }: { result: AnalysisResult3D | null; diagram
   const diagram = DIAGRAMS_3D.find((d) => d.id === view.diagram);
   const showField = field && Object.keys(field.values).length > 0;
   const showDiagram = diagrams && diagram && peaks && project.members.length > 0;
+  if (envelope > 0) {
+    return (
+      <div className="legend3d" aria-label="Legend">
+        <strong>
+          Envelope{diagram && diagrams ? ` of ${diagram.label} (${diagram.unit})` : ''}
+        </strong>
+        <span className="muted">
+          max and min over {envelope} {envelope === 1 ? 'set' : 'combinations'}; no deflected shape
+          or contours
+        </span>
+      </div>
+    );
+  }
   if (!showField && !showDiagram) return null;
   const info = field ? fieldInfo(field.kind) : null;
   return (
@@ -96,6 +119,16 @@ export function Viewer({ ref }: { ref?: Ref<ViewerHandle> }) {
     if (!solution.pending) lastDesign.current = solution.design;
   }, [solution]);
   const design = solution.pending ? lastDesign.current : solution.design;
+  // The envelope as max / min results; while pending, the last one shown.
+  const lastEnvelope = useRef<Solution3D['envelope']>(null);
+  useEffect(() => {
+    if (!solution.pending) lastEnvelope.current = solution.envelope;
+  }, [solution]);
+  const envelopeSource = solution.pending ? lastEnvelope.current : solution.envelope;
+  const envelope = useMemo(
+    () => (envelopeSource && result ? envelopeResults(envelopeSource, result) : null),
+    [envelopeSource, result],
+  );
 
   useEffect(() => {
     const observer = new MutationObserver(() => setPalette(readPalette()));
@@ -160,14 +193,17 @@ export function Viewer({ ref }: { ref?: Ref<ViewerHandle> }) {
 
   useEffect(() => {
     // While an influence line is shown the member diagrams and reactions step aside.
-    const view = influence
+    const base = influence
       ? { ...state.view, diagram: 'none' as const, reactions: false }
       : state.view;
+    // The envelope has no deflected shape or stress contours: only forces and reactions.
+    const view = envelope ? { ...base, deformed: false, contour: 'none' as const } : base;
     const input = {
       project: state.project,
       result,
       design,
       influence,
+      envelope: influence ? null : envelope,
       view,
       selection: state.selection,
       pending: state.pending,
@@ -216,6 +252,7 @@ export function Viewer({ ref }: { ref?: Ref<ViewerHandle> }) {
     problem,
     modeResult,
     influence,
+    envelope,
   ]);
 
   const { preset, count } = state.camera;
@@ -256,7 +293,11 @@ export function Viewer({ ref }: { ref?: Ref<ViewerHandle> }) {
           </span>
         </div>
       ) : (
-        <Legend result={result} diagrams={!influence} />
+        <Legend
+          result={envelope ? null : result}
+          diagrams={!influence}
+          envelope={envelope ? (solution.all?.envelopeKeys.length ?? 0) : 0}
+        />
       )}
       {cursor && (
         <div className="canvas-readout">

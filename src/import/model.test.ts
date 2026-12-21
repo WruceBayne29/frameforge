@@ -4,11 +4,12 @@ import { EXAMPLES } from '../examples';
 import { EXAMPLES_3D } from '../examples3d';
 import { serializeProject } from '../io/projectFile';
 import { serializeProject3D } from '../io/projectFile3d';
-import { analyzeProject3D } from '../model3d/analysis';
+import { analyzeProject3D, analyzeProjectCases } from '../model3d/analysis';
 import { SolverError } from '../solver3d';
 import { issueText } from './common';
 import { detectFormat, importJson, importModelText, MAX_MODEL_TEXT } from './model';
-import { analyzeToJson, resultsJson } from './results';
+import { analyzeToJson, findResultSet, setResultsJson } from './results';
+import type { AllResultsJson, SelectedResultsJson, SetResultsJson } from './results';
 
 import schemaText from '../../docs/model.schema.json?raw';
 import cantilever from '../../public/samples/cantilever.json?raw';
@@ -106,12 +107,10 @@ describe('importModelText', () => {
   });
 
   it('passes options on and forces a format when asked', () => {
-    const std = importModelText(read('public/samples/portal-frame.std'), {
-      loadCase: 2,
-      name: 'Wind',
-    });
+    const std = importModelText(read('public/samples/portal-frame.std'), { name: 'Wind' });
     expect(std.project?.name).toBe('Wind');
-    expect(std.project?.loads).toHaveLength(1);
+    expect(std.project?.loads).toHaveLength(3);
+    expect(std.project?.loadCases).toHaveLength(2);
     const csv = importModelText('[nodes]\n1,0,0\n2,4,0\n[members]\n1,1,2\n[supports]\n1,fixed', {
       plane: 'none',
     });
@@ -141,16 +140,24 @@ describe('importModelText', () => {
 describe('results JSON', () => {
   it('reports displacements, reactions and member forces of a cantilever', () => {
     const project = importJson(JSON.parse(read('public/samples/cantilever.json'))).project!;
-    const json = analyzeToJson(project);
-    expect(json.format).toBe('frameforge-results');
-    expect(json.model).toEqual({
+    const all = analyzeToJson(project) as AllResultsJson;
+    expect(all.format).toBe('frameforge-results');
+    expect(all.version).toBe(2);
+    expect(all.model).toEqual({
       name: project.name,
       plane: true,
       nodes: 2,
       members: 1,
       plates: 0,
       solids: 0,
+      cases: 1,
+      combinations: 0,
     });
+    expect(all.loadCases).toEqual([{ id: 'C1', name: 'Case 1', type: 'other' }]);
+    expect(all.loadCombinations).toEqual([]);
+    expect(Object.keys(all.results)).toEqual(['case:C1']);
+    const json = all.results['case:C1'];
+    expect(json).toMatchObject({ name: 'Case 1', kind: 'case' });
     expect(json.reactions.A.fy).toBeCloseTo(15, 9);
     expect(json.reactions.A.mz).toBeCloseTo(45, 9);
     const m = json.members.AB;
@@ -165,20 +172,57 @@ describe('results JSON', () => {
     expect(m.stations).toBeUndefined();
     expect(json.displacements.B.uy).toBeLessThan(0);
     expect(json.appliedLoad[1]).toBeCloseTo(-15, 12);
+    // With one case and no combinations, the envelope is that case.
+    expect(all.envelope.sets).toEqual(['case:C1']);
+    expect(all.envelope.members.AB.min.Mz).toEqual({ value: m.start.Mz, x: 0, set: 'case:C1' });
+    expect(all.envelope.reactions.A.maxSet.fy).toBe('case:C1');
     // Plain JSON: survives a round trip unchanged.
-    expect(JSON.parse(JSON.stringify(json))).toEqual(json);
+    expect(JSON.parse(JSON.stringify(all))).toEqual(all);
+  });
+
+  it('returns every case and combination, or the one selected', () => {
+    const project = EXAMPLES_3D.find((e) => e.id === 'plane-portal-frame')!.build();
+    const all = analyzeToJson(project) as AllResultsJson;
+    expect(all.model.cases).toBe(3);
+    expect(all.loadCombinations.length).toBeGreaterThan(5);
+    const keys = Object.keys(all.results);
+    expect(keys.slice(0, 3)).toEqual(['case:DL', 'case:LL', 'case:WL']);
+    expect(keys).toContain('combo:U1');
+    expect(all.envelope.sets).toEqual(all.loadCombinations.map((c) => `combo:${c.id}`));
+    const u1 = all.results['combo:U1'];
+    const dl = all.results['case:DL'];
+    const ll = all.results['case:LL'];
+    expect(u1.reactions.N1.fy).toBeCloseTo(1.5 * (dl.reactions.N1.fy + ll.reactions.N1.fy), 8);
+    // Selecting one set: by key, by id, by name, or the envelope.
+    for (const name of ['combo:U1', 'U1', '1.5 (dead + live)']) {
+      const one = analyzeToJson(project, { set: name }) as SelectedResultsJson & SetResultsJson;
+      expect(one.set).toEqual({ key: 'combo:U1', name: '1.5 (Dead + Live)', kind: 'combination' });
+      expect(one.reactions.N1.fy).toBeCloseTo(u1.reactions.N1.fy, 9);
+    }
+    const env = analyzeToJson(project, { set: 'Envelope', stations: true }) as SelectedResultsJson;
+    expect(env.set).toEqual({ key: 'envelope', name: 'Envelope', kind: 'envelope' });
+    const e = (env as { envelope: AllResultsJson['envelope'] }).envelope;
+    const mzMax = Math.max(...all.envelope.sets.map((k) => all.results[k].members.M2.max.Mz));
+    expect(e.members.M2.max.Mz.value).toBeGreaterThanOrEqual(mzMax - 1e-9);
+    expect(e.members.M2.stations?.length).toBeGreaterThan(5);
+    expect(() => analyzeToJson(project, { set: 'nope' })).toThrow(/No load case or combination/);
+    expect(findResultSet(project, 'DL')).toBe('case:DL');
+    expect(findResultSet(project, 'Wind')).toBe('case:WL');
   });
 
   it('can include stations and reports plates and solids', () => {
     const plates = EXAMPLES_3D.find((e) => e.build().plates.length > 0)!.build();
-    const result = analyzeProject3D(plates);
-    const json = resultsJson(plates, result, { stations: true });
+    const all = analyzeProjectCases(plates);
+    const json = setResultsJson(all.results[all.sets[0].key], { stations: true });
     expect(Object.keys(json.plates)).toHaveLength(plates.plates.length);
     const solids = EXAMPLES_3D.find((e) => e.build().solids.length > 0)!.build();
-    const sj = analyzeToJson(solids);
+    const sj = analyzeToJson(solids, { set: 'C1' }) as SelectedResultsJson & SetResultsJson;
     expect(Object.values(sj.solids)[0].maxVonMises).toBeGreaterThan(0);
     const frame = EXAMPLES_3D.find((e) => e.build().members.length > 0)!.build();
-    const fj = analyzeToJson(frame, { stations: true });
+    const fj = analyzeToJson(frame, {
+      stations: true,
+      set: frame.loadCases?.[0].id ?? 'C1',
+    }) as SelectedResultsJson & SetResultsJson;
     const first = Object.values(fj.members)[0];
     expect(first.stations?.length).toBeGreaterThan(2);
     expect(first.stations?.[0].x).toBe(0);

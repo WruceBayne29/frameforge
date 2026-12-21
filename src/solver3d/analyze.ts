@@ -438,6 +438,55 @@ export function pickDofs(u: ArrayLike<number>, dofs: number[]): number[] {
   return dofs.map((d) => u[d]);
 }
 
+/** The stiffness of the free equations, factorised, and the equations it had to hold. */
+export interface FactoredSystem3D {
+  K: SkylineMatrix | null;
+  held: number[];
+}
+
+/** Assembles and factorises K_ff once; every load case of the same structure reuses it. */
+export function factorSystem(sys: System3D): FactoredSystem3D {
+  if (sys.neq === 0) return { K: null, held: [] };
+  const K = assembleStiffness(sys);
+  const held = K.factor({ onSingular: 'restrain' }).singular;
+  return { K, held };
+}
+
+/**
+ * Global displacements of one load case: solves K_ff·u_f = F_f − K_fr·u_r with an already
+ * factorised K (from this system or from another load case of the same structure).
+ */
+export function solveSystem(sys: System3D, factored: FactoredSystem3D): Float64Array {
+  const { all, prescribed, equation, dofOfEquation, neq, nodal, equivalent } = sys;
+  const u = Float64Array.from(prescribed);
+  if (neq === 0 || !factored.K) return u;
+  const rhs = new Float64Array(neq);
+  for (let e = 0; e < neq; e++) rhs[e] = nodal[dofOfEquation[e]] + equivalent[dofOfEquation[e]];
+  for (const { el, dofs } of all) {
+    if (!dofs.some((dof) => prescribed[dof] !== 0)) continue;
+    const size = dofs.length;
+    for (let a = 0; a < size; a++) {
+      const ea = equation[dofs[a]];
+      if (ea < 0) continue;
+      const row = el.k[a];
+      let sum = 0;
+      for (let b = 0; b < size; b++) sum += row[b] * prescribed[dofs[b]];
+      rhs[ea] -= sum;
+    }
+  }
+  const solution = factored.K.solve(rhs);
+  for (let e = 0; e < neq; e++) {
+    if (!Number.isFinite(solution[e])) {
+      throw new SolverError(
+        'UNSTABLE',
+        'The structure is unstable: the solution did not converge.',
+      );
+    }
+    u[dofOfEquation[e]] = solution[e];
+  }
+  return u;
+}
+
 /**
  * Linear elastic analysis of a 3D structure. Throws `SolverError` for invalid models
  * (`INVALID_MODEL`) and for structures that cannot carry their loads (`UNSTABLE`).
@@ -451,9 +500,29 @@ export function analyze3d(
   model: StructureModel3D,
   options: AnalysisOptions3D = {},
 ): AnalysisResult3D {
-  const segments = Math.max(2, Math.round(options.segments ?? 20));
   const sys = prepareSystem(model);
+  const factored = factorSystem(sys);
+  return systemResult(sys, solveSystem(sys, factored), factored.held, options);
+}
+
+/** Number of equal segments of member diagrams (`options.segments`, default 20). */
+export function segmentsOf(options: AnalysisOptions3D): number {
+  return Math.max(2, Math.round(options.segments ?? 20));
+}
+
+/**
+ * Results of one load case from its displacements: element forces, reactions, the mechanism
+ * check for the equations the factorisation held, and the equilibrium check.
+ */
+export function systemResult(
+  sys: System3D,
+  u: Float64Array,
+  held: number[],
+  options: AnalysisOptions3D = {},
+): AnalysisResult3D {
+  const segments = segmentsOf(options);
   const {
+    model,
     nodes,
     ndof,
     lines,
@@ -461,49 +530,14 @@ export function analyze3d(
     solids,
     all,
     restrained,
-    prescribed,
     springs,
-    equation,
     dofOfEquation,
     neq,
     nodal,
     equivalent,
     loadScale,
-    warnings,
   } = sys;
-  // ---- Assemble K_ff and the right-hand side F_f − K_fr·u_r, then solve --------------------
-  const u = Float64Array.from(prescribed);
-  let held: number[] = [];
-  if (neq > 0) {
-    const K = assembleStiffness(sys);
-    const rhs = new Float64Array(neq);
-    for (let e = 0; e < neq; e++) rhs[e] = nodal[dofOfEquation[e]] + equivalent[dofOfEquation[e]];
-    for (const { el, dofs } of all) {
-      if (!dofs.some((dof) => prescribed[dof] !== 0)) continue;
-      const size = dofs.length;
-      for (let a = 0; a < size; a++) {
-        const ea = equation[dofs[a]];
-        if (ea < 0) continue;
-        const row = el.k[a];
-        let sum = 0;
-        for (let b = 0; b < size; b++) sum += row[b] * prescribed[dofs[b]];
-        rhs[ea] -= sum;
-      }
-    }
-
-    held = K.factor({ onSingular: 'restrain' }).singular;
-    const solution = K.solve(rhs);
-    for (let e = 0; e < neq; e++) {
-      if (!Number.isFinite(solution[e])) {
-        throw new SolverError(
-          'UNSTABLE',
-          'The structure is unstable: the solution did not converge.',
-        );
-      }
-      u[dofOfEquation[e]] = solution[e];
-    }
-  }
-
+  const warnings = [...sys.warnings];
   // ---- Nodal forces the elements need, r = Σ (k_e·u_e − f_e), and the reactions ------------
   const internal = new Float64Array(ndof);
   for (const { el, dofs } of all) {

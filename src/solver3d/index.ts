@@ -20,3 +20,14 @@ export type {
   InfluenceTarget3D,
   ReactionComponent3D,
 } from './influence';
+export { analyze3dCases, combineLoads3D, envelope3d, ENVELOPE_FORCES, scaleLoad3D } from './cases';
+export type {
+  CaseAnalysis3D,
+  Envelope3D,
+  EnvelopeExtreme3D,
+  EnvelopeForce,
+  EnvelopeStation3D,
+  MemberEnvelope3D,
+  ReactionEnvelope3D,
+  SolvedSet3D,
+} from './cases';

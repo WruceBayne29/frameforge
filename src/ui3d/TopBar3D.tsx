@@ -102,6 +102,8 @@ export function TopBar3D({ theme, onToggleTheme, onHelp, onImport }: TopBar3DPro
         result: solution.result,
         design: solution.design,
         modal: extras.modal,
+        shownSet:
+          solution.shown && solution.shown.kind !== 'envelope' ? solution.shown.name : undefined,
         images,
         shareUrl: link,
       }).save(reportFileName(project));

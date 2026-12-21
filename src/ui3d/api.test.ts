@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EXAMPLES_3D } from '../examples3d';
 import type { Project3D } from '../model3d';
+import type { AllResultsJson, SetResultsJson } from '../import';
 import type { ApiHost, ImportReport } from './api';
 import {
   API_VERSION,
@@ -64,8 +65,12 @@ describe('window.frameforge API', () => {
       warnings: [],
     });
     expect(state.project.name).toBe('Cantilever');
-    expect(api.analyze().reactions.A.fy).toBeCloseTo(15, 9);
-    expect(api.analyze({ stations: true }).members.AB.stations?.length).toBeGreaterThan(2);
+    const all = api.analyze() as AllResultsJson;
+    expect(all.results['case:C1'].reactions.A.fy).toBeCloseTo(15, 9);
+    const one = api.analyze({ stations: true, set: 'C1' }) as SetResultsJson;
+    expect(one.members.AB.stations?.length).toBeGreaterThan(2);
+    expect(one.reactions.A.fy).toBeCloseTo(15, 9);
+    expect(() => api.analyze({ set: 'nope' })).toThrow(/No load case/);
     const model = api.getModel();
     expect(model).toMatchObject({
       format: 'frameforge-project',
@@ -123,7 +128,7 @@ describe('postMessage requests', () => {
   it('accepts only well-formed requests', () => {
     expect(parseRequest({ frameforge: 'load', model: MODEL, id: 1 })).not.toBeNull();
     expect(
-      parseRequest({ frameforge: 'importStd', text: STD, options: { loadCase: 1 } }),
+      parseRequest({ frameforge: 'importStd', text: STD, options: { name: 'x' } }),
     ).not.toBeNull();
     expect(parseRequest({ frameforge: 'importCsv', tables: { nodes: '1,0,0' } })).not.toBeNull();
     expect(parseRequest({ frameforge: 'importCsv', tables: '[nodes]' })).not.toBeNull();
@@ -158,7 +163,7 @@ describe('postMessage requests', () => {
     expect(read.reply.error).toMatch(/Load a model first/);
     const load = runRequest(api, { frameforge: 'load', model: MODEL, id: 2 }, false);
     expect(load).toMatchObject({ loaded: true, reply: { ok: true, id: 2 } });
-    const analyse = runRequest(api, { frameforge: 'analyze' }, true);
+    const analyse = runRequest(api, { frameforge: 'analyze', options: { set: 'C1' } }, true);
     expect(analyse.loaded).toBe(false);
     expect(
       (analyse.reply.result as { reactions: Record<string, { fy: number }> }).reactions.A.fy,

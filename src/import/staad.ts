@@ -34,12 +34,12 @@ import type {
   Restraints6,
 } from '../model3d/types';
 import { DEFAULT_SECTION_3D, emptyProject3D } from '../model3d/types';
+import type { LoadCaseType } from '../model3d/types';
+import { DEFAULT_CASE } from '../model3d/cases';
 import type { ImportIssue, ImportResult, PlaneOption } from './common';
 import { finishProject, rolledSectionName, uniqueName } from './common';
 
 export interface StaadImportOptions {
-  /** Number of the primary load case to import (default: the first one in the file). */
-  loadCase?: number;
   /** Overrides the plane-frame choice (default: plane frame for STAAD PLANE). */
   plane?: PlaneOption;
   name?: string;
@@ -48,14 +48,31 @@ export interface StaadImportOptions {
 export interface StaadLoadCase {
   number: number;
   title: string;
+  type: LoadCaseType;
 }
 
 export interface StaadImportResult extends ImportResult {
-  /** Primary load cases found in the file. */
+  /** Primary load cases found in the file (each becomes a FrameForge load case). */
   loadCases: StaadLoadCase[];
-  /** The load case that was imported (undefined when the file has none). */
-  loadCase?: number;
+  /** Number of LOAD COMBINATION commands imported. */
+  combinations: number;
 }
+
+/** STAAD LOADTYPE → FrameForge case type. */
+const LOAD_TYPES: Record<string, LoadCaseType> = {
+  DEAD: 'dead',
+  LIVE: 'live',
+  'ROOF LIVE': 'live',
+  WIND: 'wind',
+  'WIND ICE': 'wind',
+  SEISMIC: 'seismic',
+  'SEISMIC-H': 'seismic',
+  'SEISMIC-V': 'seismic',
+  EARTHQUAKE: 'seismic',
+};
+
+/** Id of the FrameForge case or combination made from STAAD load number n. */
+export const staadCaseId = (n: number) => `LC${n}`;
 
 /** Metres per STAAD length unit. */
 const LENGTH_UNITS: Record<string, number> = {
@@ -165,6 +182,7 @@ type Block =
   | 'load'
   | 'jointLoad'
   | 'memberLoad'
+  | 'comb'
   | 'skip'
   | 'skipToEnd';
 
@@ -202,6 +220,8 @@ interface MemberLoadRecord {
   /** Force and length units in force at the time the line was read. */
   F: number;
   L: number;
+  /** STAAD load number of the case. */
+  case: number;
 }
 
 /** Imports the text of a STAAD.Pro .std file. */
@@ -253,16 +273,21 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
 
   const loadCases: StaadLoadCase[] = [];
   let currentCase: number | null = null;
-  let wanted = options.loadCase;
-  const jointLoads: Array<{ line: number; joints: number[]; values: number[] }> = [];
+  const combos: Array<{
+    number: number;
+    title: string;
+    line: number;
+    factors: Array<[number, number]>;
+  }> = [];
+  const jointLoads: Array<{ line: number; joints: number[]; values: number[]; case: number }> = [];
   const memberLoads: MemberLoadRecord[] = [];
   const selfWeights: Array<{
     line: number;
     dir: string;
     factor: number;
     members: number[] | null;
+    case: number;
   }> = [];
-  const inWantedCase = () => currentCase !== null && currentCase === wanted;
 
   /** Reads a list (`1 2 5 TO 9 BY 2`, `ALL`, `_GROUP`) starting at `k`. */
   function readList(
@@ -758,7 +783,8 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
       }
       values[dof] += v * (dof < 3 ? F : F * L);
     }
-    if (ids.length > 0) jointLoads.push({ line: st.line, joints: ids, values });
+    if (ids.length > 0)
+      jointLoads.push({ line: st.line, joints: ids, values, case: currentCase as number });
   }
 
   function memberLoadLine(st: Statement): void {
@@ -770,7 +796,16 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
       fail(st.line, `Member load "${st.tokens.join(' ')}" was not understood.`);
       return;
     }
-    memberLoads.push({ line: st.line, members: ids.map(String), type, dir, values, F, L });
+    memberLoads.push({
+      line: st.line,
+      members: ids.map(String),
+      type,
+      dir,
+      values,
+      F,
+      L,
+      case: currentCase as number,
+    });
   }
 
   function selfWeightLine(st: Statement): void {
@@ -787,7 +822,7 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
       if (st.up[k] === 'LIST') k++;
       list = readList(st, k, allMembers).ids;
     }
-    selfWeights.push({ line: st.line, dir, factor, members: list });
+    selfWeights.push({ line: st.line, dir, factor, members: list, case: currentCase as number });
   }
 
   // ---- the command loop ----
@@ -840,7 +875,10 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
       continue;
     }
     const data =
-      isInteger(a) || a === 'REPEAT' || a === 'ALL' || (a.startsWith('_') && groups.has(a));
+      isInteger(a) ||
+      (a === 'REPEAT' && b !== 'LOAD') ||
+      a === 'ALL' ||
+      (a.startsWith('_') && groups.has(a));
     if (data && block !== 'none' && block !== 'skip') {
       switch (block) {
         case 'joints':
@@ -862,11 +900,21 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
           supportLine(st);
           break;
         case 'jointLoad':
-          if (inWantedCase()) jointLoadLine(st);
+          jointLoadLine(st);
           break;
         case 'memberLoad':
-          if (inWantedCase()) memberLoadLine(st);
+          memberLoadLine(st);
           break;
+        case 'comb': {
+          const combo = combos[combos.length - 1];
+          const v = st.up.map(Number);
+          if (v.length % 2 !== 0 || v.some((x) => !Number.isFinite(x))) {
+            fail(st.line, 'A load combination line needs pairs: load number, factor.');
+            break;
+          }
+          for (let k = 0; k < v.length; k += 2) combo.factors.push([v[k], v[k + 1]]);
+          break;
+        }
         default:
           warnOnce(`data-${st.line}`, st.line, `"${st.tokens.join(' ')}" was not understood here.`);
       }
@@ -907,22 +955,57 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
     else if (a.startsWith('CONSTANT')) block = 'constants';
     else if (a === 'SUPPORTS' || a === 'SUPPORT') block = 'supports';
     else if (a === 'LOAD' && (b === 'COMB' || b === 'COMBINATION')) {
-      warnOnce(
-        'comb',
-        st.line,
-        'Load combinations are not imported (FrameForge analyses one load case).',
-      );
-      block = 'skip';
+      const n = Number(st.up[2]);
+      if (!isInteger(st.up[2])) {
+        fail(st.line, 'LOAD COMBINATION needs a load number.');
+        block = 'skip';
+        continue;
+      }
+      const rest = st.up.slice(3);
+      if (rest.includes('SRSS') || rest.includes('ABS')) {
+        warnOnce(
+          `srss-${st.line}`,
+          st.line,
+          `SRSS / ABS combination ${n} is not supported and is ignored.`,
+        );
+        block = 'skip';
+        continue;
+      }
+      combos.push({ number: n, title: st.tokens.slice(3).join(' '), line: st.line, factors: [] });
+      currentCase = null;
+      block = 'comb';
     } else if (a === 'LOAD' && b === 'LIST') block = 'skip';
     else if (a === 'LOAD' && isInteger(b)) {
       const n = Number(b);
       const t = st.up.indexOf('TITLE');
-      loadCases.push({ number: n, title: t >= 0 ? st.tokens.slice(t + 1).join(' ') : '' });
+      const lt = st.up.indexOf('LOADTYPE');
+      const typeWords = lt >= 0 ? st.up.slice(lt + 1, t > lt ? t : undefined) : [];
+      // A load type may carry options after its name (e.g. REDUCIBLE); match the longest prefix.
+      let type: LoadCaseType = 'other';
+      for (let k = typeWords.length; k > 0; k--) {
+        const name = typeWords.slice(0, k).join(' ');
+        if (LOAD_TYPES[name]) {
+          type = LOAD_TYPES[name];
+          break;
+        }
+      }
+      const title =
+        t >= 0 ? st.tokens.slice(t + 1).join(' ') : lt >= 0 ? '' : st.tokens.slice(2).join(' ');
+      if (loadCases.some((c) => c.number === n)) {
+        warnOnce(`case-again-${n}`, st.line, `LOAD ${n} appears twice; its loads are merged.`);
+      } else loadCases.push({ number: n, title, type });
       currentCase = n;
-      wanted ??= n;
       block = 'load';
+    } else if (a === 'REPEAT' && b === 'LOAD') {
+      warnOnce(
+        `repeat-load-${st.line}`,
+        st.line,
+        'REPEAT LOAD is not supported; define the combination with LOAD COMBINATION instead.',
+      );
+      block = 'skip';
     } else if (a === 'SELFWEIGHT' || a === 'SELF') {
-      if (inWantedCase()) selfWeightLine(st);
+      if (currentCase !== null) selfWeightLine(st);
+      else warnOnce(`sw-outside-${st.line}`, st.line, 'SELFWEIGHT outside a LOAD case is ignored.');
       block = currentCase === null ? 'none' : 'load';
     } else if (
       a === 'PERFORM' ||
@@ -945,15 +1028,11 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
       // Data of an unsupported command.
     } else {
       const what = st.tokens.slice(0, 2).join(' ');
-      const inLoad =
-        currentCase !== null && ['load', 'jointLoad', 'memberLoad', 'skip'].includes(block);
-      if (!inLoad || inWantedCase()) {
-        warnOnce(
-          `cmd-${st.up.slice(0, 2).join(' ')}`,
-          st.line,
-          `"${what}" is not supported and is ignored.`,
-        );
-      }
+      warnOnce(
+        `cmd-${st.up.slice(0, 2).join(' ')}`,
+        st.line,
+        `"${what}" is not supported and is ignored.`,
+      );
       block = 'skip';
     }
   }
@@ -1088,7 +1167,18 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
     if (targets.length < jl.joints.length)
       fail(jl.line, 'A joint load refers to a joint that is not defined.');
     if (targets.length > 0)
-      loads.push({ id: nextId(), kind: 'nodal', nodes: targets, fx, fy, fz, mx, my, mz });
+      loads.push({
+        id: nextId(),
+        kind: 'nodal',
+        nodes: targets,
+        fx,
+        fy,
+        fz,
+        mx,
+        my,
+        mz,
+        case: staadCaseId(jl.case),
+      });
   }
 
   const memberById = new Map(memberList.map((m) => [m.id, m]));
@@ -1139,7 +1229,7 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
       }
       const within = (x: number | undefined) => x === undefined || (x >= -1e-9 && x <= Lm + 1e-9);
       const clamp = (x: number) => Math.min(Lm, Math.max(0, x));
-      const base = { members: [id], direction };
+      const base = { members: [id], direction, case: staadCaseId(ml.case) };
       if (type === 'UNI' || type === 'UNIFORM') {
         const a = len(v1);
         const b = len(v2);
@@ -1225,8 +1315,10 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
 
   for (const sw of selfWeights) {
     const gravity = zUp ? sw.dir === 'Z' : sw.dir === 'Y';
-    if (gravity && sw.factor === -1 && sw.members === null) {
+    // The self-weight switch belongs to one case; the first plain SELFWEIGHT −1 gets it.
+    if (gravity && sw.factor === -1 && sw.members === null && !project.selfWeight) {
       project.selfWeight = true;
+      project.selfWeightCase = staadCaseId(sw.case);
       continue;
     }
     // Anything else becomes member line loads: w = factor · density · A.
@@ -1243,7 +1335,14 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
         : (project.customSections.find((s) => s.name === m.section)?.A ?? 0);
       const w = sw.factor * sign * density * A * 1e-4;
       if (w !== 0)
-        loads.push({ id: nextId(), kind: 'distributed', members: [m.id], direction, w1: w });
+        loads.push({
+          id: nextId(),
+          kind: 'distributed',
+          members: [m.id],
+          direction,
+          w1: w,
+          case: staadCaseId(sw.case),
+        });
     }
     warnOnce(
       `sw-${sw.line}`,
@@ -1257,13 +1356,55 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
     });
   }
   project.loads = loads;
-  if (loadCases.length > 1) {
-    warnings.push({
-      message: `The file has ${loadCases.length} load cases; load case ${wanted} was imported.`,
-    });
+  if (loadCases.length > 0) {
+    project.loadCases = loadCases.map((c) => ({
+      id: staadCaseId(c.number),
+      name: c.title || `Load ${c.number}`,
+      type: c.type,
+    }));
+  } else {
+    project.loadCases = [{ ...DEFAULT_CASE }];
+    for (const load of loads) load.case = DEFAULT_CASE.id;
   }
-  if (wanted !== undefined && !loadCases.some((c) => c.number === wanted)) {
-    errors.push({ message: `Load case ${wanted} is not in the file.` });
+  const primary = new Set(loadCases.map((c) => c.number));
+  project.combinations = [];
+  const comboNumbers = new Set<number>();
+  for (const combo of combos) {
+    if (primary.has(combo.number) || comboNumbers.has(combo.number)) {
+      warnings.push({
+        line: combo.line,
+        message: `LOAD COMBINATION ${combo.number} reuses a load number and is ignored.`,
+      });
+      continue;
+    }
+    comboNumbers.add(combo.number);
+    const factors: Record<string, number> = {};
+    for (const [n, f] of combo.factors) {
+      if (!primary.has(n)) {
+        warnings.push({
+          line: combo.line,
+          message: `Combination ${combo.number} refers to load ${n}, which is not a primary load case; that term is left out.`,
+        });
+        continue;
+      }
+      factors[staadCaseId(n)] = (factors[staadCaseId(n)] ?? 0) + f;
+    }
+    const values = Object.values(factors);
+    if (values.length === 0) {
+      warnings.push({
+        line: combo.line,
+        message: `Combination ${combo.number} has no terms and is ignored.`,
+      });
+      continue;
+    }
+    project.combinations.push({
+      id: staadCaseId(combo.number),
+      name: combo.title || `Combination ${combo.number}`,
+      // STAAD does not say which limit state a combination is for: all factors ≤ 1 reads as
+      // serviceability, anything larger as strength.
+      kind: values.every((f) => Math.abs(f) <= 1) ? 'service' : 'strength',
+      factors,
+    });
   }
   if (memberList.length === 0 && errors.length === 0)
     errors.push({ message: 'The file has no members.' });
@@ -1282,7 +1423,7 @@ export function importStaad(text: string, options: StaadImportOptions = {}): Sta
     },
     format: 'std',
     loadCases,
-    loadCase: wanted,
+    combinations: project.combinations.length,
   };
 }
 

@@ -10,9 +10,9 @@ import {
   deleteSolid,
   DEFAULT_PLATE_THICKNESS,
   DEFAULT_SECTION_3D,
-  analyzeProject3D,
+  analyzeProjectCases,
   defaultLoadPath3D,
-  designMembers3D,
+  designProject3D,
   influenceProject3D,
   modalProject3D,
   FIXED_SUPPORT,
@@ -26,6 +26,7 @@ import type {
   DiagramKind3D,
   FieldKind,
   MemberDesign3D,
+  ProjectResults3D,
   GlobalDirection,
   MemberType3D,
   NewLoad3D,
@@ -36,6 +37,7 @@ import type {
 import { SolverError } from '../solver3d';
 import type {
   AnalysisResult3D,
+  Envelope3D,
   InfluenceLine3D,
   InfluenceTarget3D,
   ModalResult3D,
@@ -87,6 +89,13 @@ export interface ViewOptions3D {
   diagramScale: number;
   /** Colour members by their IS 800 utilisation ratio. */
   utilisation: boolean;
+  /**
+   * Results shown: `auto` (the first combination, else the first case), a set key
+   * (`case:<id>` / `combo:<id>`) or `envelope`.
+   */
+  results: string;
+  /** Load cases whose loads are hidden in the view. */
+  hiddenCases: string[];
 }
 
 export interface ToolOptions3D {
@@ -108,6 +117,8 @@ export interface ToolOptions3D {
   loadDirection: GlobalDirection;
   /** Face used by solid face loads. */
   loadFace: SolidFace;
+  /** Load case new loads go to ('' : the first case). */
+  loadCase: string;
 }
 
 /** Optional analyses beyond statics, shown in the Advanced tab. */
@@ -167,6 +178,8 @@ export const DEFAULT_VIEW_3D: ViewOptions3D = {
   deformScale: 1,
   diagramScale: 1,
   utilisation: false,
+  results: 'auto',
+  hiddenCases: [],
 };
 
 export const DEFAULT_TOOL_OPTIONS_3D: ToolOptions3D = {
@@ -182,6 +195,7 @@ export const DEFAULT_TOOL_OPTIONS_3D: ToolOptions3D = {
   loadValue: -10,
   loadDirection: 'globalY',
   loadFace: 2,
+  loadCase: '',
 };
 
 /** View defaults that suit a model: what to plot depends on what it is made of. */
@@ -194,6 +208,8 @@ export function viewFor(project: Project3D, current: ViewOptions3D): ViewOptions
     diagram: members.length === 0 ? 'none' : allTruss ? 'N' : 'Mz',
     contour: plates.length > 0 ? 'plateVonMisesTop' : solids.length > 0 ? 'solidVonMises' : 'none',
     labels: elements <= 40 && project.nodes.length <= 40,
+    results: 'auto',
+    hiddenCases: [],
   };
 }
 
@@ -434,7 +450,8 @@ export function applyToolLoad(
   ids: string[],
 ): { project: Project3D; id: string } | null {
   const load = toolLoad(project, options, kind, ids);
-  return load ? addLoad(project, load) : null;
+  // New loads go to the chosen case (addLoad falls back to the first case).
+  return load ? addLoad(project, { ...load, case: options.loadCase || undefined }) : null;
 }
 
 /**
@@ -574,10 +591,27 @@ export interface SolveError3D {
   elementId?: string;
 }
 
+/** The results being shown. */
+export interface ShownSet3D {
+  key: string;
+  name: string;
+  kind: 'case' | 'combination' | 'envelope';
+}
+
 export interface Solution3D {
   /** The project this solution belongs to. */
   project: Project3D;
+  /**
+   * Results of the shown case or combination. With the envelope shown: the first enveloped
+   * set (for displacements, which are not enveloped).
+   */
   result: AnalysisResult3D | null;
+  /** Every case and combination, and the envelope. */
+  all: ProjectResults3D | null;
+  /** What `result` is. */
+  shown: ShownSet3D | null;
+  /** The envelope, when it is what is shown. */
+  envelope: Envelope3D | null;
   /** IS 800 checks of the rolled-steel members (empty without a result). */
   design: Record<string, MemberDesign3D>;
   error: SolveError3D | null;
@@ -630,20 +664,54 @@ export function estimatedEquations(project: Project3D): number {
   return project.nodes.length * (shells ? 6 : 3);
 }
 
-/** Runs the analysis and the design checks; never throws. */
-export function solveProject3D(project: Project3D): Solution3D {
+/** The set `results` (a view setting) stands for, if the solution has it. */
+export function resolveShown(all: ProjectResults3D, results: string): ShownSet3D {
+  if (results === 'envelope') return { key: 'envelope', name: 'Envelope', kind: 'envelope' };
+  const set =
+    all.sets.find((s) => s.key === results) ??
+    all.sets.find((s) => s.kind === 'combination') ??
+    all.sets[0];
+  return { key: set.key, name: set.name, kind: set.kind };
+}
+
+/** A solution showing another case, combination or the envelope (no re-analysis). */
+export function selectResults(solution: Solution3D, results: string): Solution3D {
+  const all = solution.all;
+  if (!all) return solution;
+  const shown = resolveShown(all, results);
+  if (shown.kind === 'envelope') {
+    return { ...solution, shown, envelope: all.envelope, result: all.results[all.envelopeKeys[0]] };
+  }
+  return { ...solution, shown, envelope: null, result: all.results[shown.key] };
+}
+
+/**
+ * Runs the analysis of every load case and combination, and the design checks; never
+ * throws. `results` picks what `result` holds (see `ViewOptions3D.results`).
+ */
+export function solveProject3D(project: Project3D, results = 'auto'): Solution3D {
   const empty = project.members.length + project.plates.length + project.solids.length === 0;
-  const none = { project, result: null, design: {}, pending: false };
+  const none = {
+    project,
+    result: null,
+    all: null,
+    shown: null,
+    envelope: null,
+    design: {},
+    pending: false,
+  };
   if (project.nodes.length === 0 || empty) return { ...none, error: null };
   try {
-    const result = analyzeProject3D(project);
-    return {
-      project,
-      result,
-      design: designMembers3D(project, result),
-      error: null,
-      pending: false,
-    };
+    const all = analyzeProjectCases(project);
+    return selectResults(
+      {
+        ...none,
+        all,
+        design: designProject3D(project, all),
+        error: null,
+      },
+      results,
+    );
   } catch (e) {
     if (e instanceof SolverError) {
       return { ...none, error: { message: e.message, nodeId: e.nodeId, elementId: e.memberId } };

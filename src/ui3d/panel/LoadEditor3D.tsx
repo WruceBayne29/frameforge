@@ -1,4 +1,13 @@
-import { deleteLoad, isPlane, loadTargets, updateLoad, withLoadTargets } from '../../model3d';
+import {
+  assignLoadsToCase,
+  caseOf,
+  deleteLoad,
+  isPlane,
+  loadTargets,
+  projectCases,
+  updateLoad,
+  withLoadTargets,
+} from '../../model3d';
 import type {
   GlobalDirection,
   MemberLoadDirection,
@@ -116,6 +125,25 @@ export function LoadEditor3D({ load }: { load: ProjectLoad3D }) {
         </button>
       </div>
       <div className="load-card-grid">
+        <label className="span-all" style={{ gridColumn: '1 / -1' }}>
+          Load case
+          <select
+            aria-label={`Load case of ${load.id}`}
+            value={caseOf(project, load)}
+            onChange={(e) =>
+              dispatch({
+                type: 'edit',
+                project: assignLoadsToCase(project, [load.id], e.target.value),
+              })
+            }
+          >
+            {projectCases(project).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="span-all" style={{ gridColumn: '1 / -1' }}>
           On {targets.kind} ({targets.ids.length})
           <TextField

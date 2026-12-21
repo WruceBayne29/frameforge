@@ -1,4 +1,5 @@
 import { EXAMPLES } from '../examples';
+import { applyCombinationTemplate } from '../model3d/cases';
 import { from2D } from '../model3d/generate';
 import { FIXED_SUPPORT, PINNED_SUPPORT } from '../model3d/types';
 import type { CustomSection3D, Project3D, Restraints6 } from '../model3d/types';
@@ -139,8 +140,9 @@ const spaceTrussRoof = () =>
 const buildingFrame = () =>
   buildProject3D(
     'Three-storey building frame',
-    'A 2 × 2 bay, three-storey steel frame with box columns on fixed bases: 20 kN/m on ' +
-      'every beam plus wind loads along X and Z at each floor.',
+    'A 2 × 2 bay, three-storey steel frame with box columns on fixed bases. Load cases: ' +
+      'dead 12 kN/m and live 8 kN/m on every beam, wind along X and wind along Z at each ' +
+      'floor, with the IS 800 / IS 875 combinations.',
     (b) => {
       b.custom(BOX);
       const f = b.frame({
@@ -155,17 +157,24 @@ const buildingFrame = () =>
         material: STEEL,
         fixedBases: true,
       });
-      b.udl([...f.beamsX, ...f.beamsZ], 20);
+      const beams = [...f.beamsX, ...f.beamsZ];
+      b.loadCase('DL', 'Dead', 'dead');
+      b.udl(beams, 12);
+      b.loadCase('LL', 'Live', 'live');
+      b.udl(beams, 8);
       const windX = [15, 25, 20];
       const windZ = [8, 12, 10];
+      // Wind along +X on the x = 0 face and along +Z on the z = 0 face.
+      b.loadCase('WLX', 'Wind X', 'wind');
+      for (let level = 1; level <= 3; level++) b.nodal(f.grid[level][0], [windX[level - 1], 0, 0]);
+      b.loadCase('WLZ', 'Wind Z', 'wind');
       for (let level = 1; level <= 3; level++) {
-        // Wind along +X on the x = 0 face and along +Z on the z = 0 face.
-        b.nodal(f.grid[level][0], [windX[level - 1], 0, 0]);
         b.nodal(
           f.grid[level].map((row) => row[0]),
           [0, 0, windZ[level - 1]],
         );
       }
+      b.combinations();
     },
   );
 
@@ -434,10 +443,37 @@ export const EXAMPLES_3D: Example3D[] = [
     id: `plane-${e.id}`,
     name: e.name,
     category: PLANE_CATEGORY,
-    summary: e.summary,
-    build: () => from2D(e.build()),
+    summary: e.id === 'portal-frame' ? 'Fixed-base portal: dead, live and wind cases' : e.summary,
+    build: e.id === 'portal-frame' ? () => portalCases(from2D(e.build())) : () => from2D(e.build()),
   })),
 ];
+
+/**
+ * The 2D portal frame with its loads split into load cases: the 30 kN/m on the beam as dead
+ * 18 kN/m and live 12 kN/m, the 40 kN sway load as wind, plus the generated combinations.
+ * All loads together are still the 2D example's loading.
+ */
+function portalCases(project: Project3D): Project3D {
+  const [udl, wind] = project.loads;
+  if (udl?.kind !== 'distributed' || wind?.kind !== 'nodal') return project;
+  const p: Project3D = {
+    ...project,
+    description:
+      'A fixed-base 8 m × 5 m portal: dead 18 kN/m and live 12 kN/m on the beam and a 40 kN ' +
+      'wind load at the eaves, with the IS 800 / IS 875 combinations.',
+    loadCases: [
+      { id: 'DL', name: 'Dead', type: 'dead' },
+      { id: 'LL', name: 'Live', type: 'live' },
+      { id: 'WL', name: 'Wind', type: 'wind' },
+    ],
+    loads: [
+      { ...udl, id: 'L1', w1: (udl.w1 * 18) / 30, case: 'DL' },
+      { ...udl, id: 'L2', w1: (udl.w1 * 12) / 30, case: 'LL' },
+      { ...wind, id: 'L3', case: 'WL' },
+    ],
+  };
+  return applyCombinationTemplate(p).project;
+}
 
 export function getExample3D(id: string): Example3D | undefined {
   return EXAMPLES_3D.find((e) => e.id === id);

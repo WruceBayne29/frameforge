@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { getExample3D } from '../examples3d';
-import { analyzeProject3D, designMembers3D, modalProject3D } from '../model3d';
+import {
+  analyzeProject3D,
+  analyzeProjectCases,
+  designMembers3D,
+  designProject3D,
+  modalProject3D,
+} from '../model3d';
 import type { Project3D } from '../model3d';
 import { buildReport3D, pdfText, projector, reportFileName, VIEWS } from './report';
 
@@ -45,6 +51,39 @@ describe('3D PDF report', () => {
       expect(text).toContain('/Subtype /Image');
     });
   }
+
+  it('lists cases and combinations, the envelope and the governing combination', () => {
+    const project = getExample3D('plane-portal-frame')!.build();
+    const all = analyzeProjectCases(project);
+    const design = designProject3D(project, all);
+    const shown = 'combo:U2';
+    const doc = buildReport3D({
+      project,
+      result: all.results[shown],
+      design,
+      all,
+      shownSet: all.sets.find((x) => x.key === shown)?.name,
+      compress: false,
+    });
+    const text = doc.output();
+    expect(text).toContain('Load cases');
+    expect(text).toContain('Load combinations');
+    expect(text).toContain('1.2 \\(Dead + Live + Wind\\)');
+    expect(text).toContain('Results for: 1.2 \\(Dead + Live + Wind\\)');
+    expect(text).toContain('Envelope over the combinations');
+    expect(text).toContain('Reaction envelope');
+    expect(text).toContain('Combination');
+    expect(text).toContain('Deflection');
+    expect(text).toContain('Every strength \\(ULS\\) combination is checked');
+    // The governing combination of the beam is named in the design table.
+    const beam = design.M2;
+    expect(beam.governing).toBeDefined();
+    expect(text).toContain(pdfText(beam.governing!.name).replace(/[()]/g, (c) => `\\${c}`));
+    // A one-case model has no envelope section and no combination column.
+    const single = report('plane-simple-beam').text;
+    expect(single).not.toContain('Envelope over the combinations');
+    expect(single).not.toContain('Load combinations');
+  });
 
   it('in plane mode draws the figures of the 2D report: front views, N / V / M', () => {
     const { text } = report('plane-portal-frame');

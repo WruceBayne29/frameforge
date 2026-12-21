@@ -53,11 +53,25 @@ Other software can leave out `format`, `version` and `kind`.
     { "node": "4", "restraints": "fixed" }
   ],
   "loads": [
-    { "kind": "nodal", "node": "2", "fx": 10 },
-    { "kind": "distributed", "member": "B1", "direction": "globalY", "w1": -20 }
+    { "kind": "distributed", "member": "B1", "direction": "globalY", "w1": -12, "case": "DL" },
+    { "kind": "distributed", "member": "B1", "direction": "globalY", "w1": -8, "case": "LL" },
+    { "kind": "nodal", "node": "2", "fx": 10, "case": "WL" }
+  ],
+  "loadCases": [
+    { "id": "DL", "name": "Dead", "type": "dead" },
+    { "id": "LL", "name": "Live", "type": "live" },
+    { "id": "WL", "name": "Wind", "type": "wind" }
+  ],
+  "combinations": [
+    { "id": "U1", "name": "1.5 (DL + LL)", "kind": "strength", "factors": { "DL": 1.5, "LL": 1.5 } },
+    { "id": "U2", "name": "1.2 (DL + LL + WL)", "kind": "strength", "factors": { "DL": 1.2, "LL": 1.2, "WL": 1.2 } },
+    { "id": "S1", "name": "DL + LL", "kind": "service", "factors": { "DL": 1, "LL": 1 } }
   ]
 }
 ```
+
+`loadCases`, `combinations` and the `case` of each load are optional: leave them out and every
+load is in one case.
 
 | Item | Fields |
 | --- | --- |
@@ -69,7 +83,9 @@ Other software can leave out `format`, `version` and `kind`.
 | solid | `id`, eight `nodes` (1–4 one face, 5–8 the opposite face), `material` |
 | support | `node`, `restraints`: six booleans `[ux, uy, uz, rx, ry, rz]`, `"fixed"`, `"pinned"`, `"roller"` (uy only), a mask such as `"110001"`, or `{ "uy": true, … }` |
 | load | `kind`: `nodal` (`fx fy fz` kN, `mx my mz` kN·m), `distributed` (`direction`, `w1`, optional `w2`, `a`, `b`), `point` (`direction`, `P`, `a`), `moment` (`direction`, `M`, `a`), `pressure`, `platePoint`, `face`. Targets go in `nodes` / `members` / `plates` / `solids` (a list), or `node` / `member` / … (one id) |
-| other | `plane: "XY"` (plane-frame mode: every z must be 0), `selfWeight: true`, `design` (IS 800 settings), `masses` (t, for modal analysis) |
+| load case | `loadCases`: `{ id, name, type }` with type `dead`, `live`, `wind`, `seismic` or `other`. A load's `case` names its case (default: the first). Without `loadCases` the model has one case, "Case 1", holding every load |
+| combination | `combinations`: `{ id, name, kind: "strength" \| "service", factors: { caseId: factor, … } }`, Σ factor × case. Ids must differ from case ids |
+| other | `plane: "XY"` (plane-frame mode: every z must be 0), `selfWeight: true` with `selfWeightCase` (default: the first dead case), `design` (IS 800 settings, `deflectionLimit` span/…), `masses` (t, for modal analysis), `modalMass` (case or combination whose downward loads add mass; default dead + 25 % live) |
 
 Member load `direction` is `globalX/Y/Z` (per unit length of the member) or `localX/Y/Z`
 (member axes). With `beta = 0`, local x runs from i to j, local z is horizontal and local y
@@ -91,6 +107,15 @@ previous one.
 | Member loads | `member`, `type` (udl, linear / trap, point / con, moment), `direction` (GX GY GZ global, X Y Z member axes), `w1` (value, w, p), `w2`, `a` (d1, start), `b` (d2, end) |
 | Sections | `name`, `A`, `Iz`, `Iy`, `J` |
 | Materials | `name`, `E`, `nu` (poisson), `density` (gamma, unit weight) |
+| Load cases | `id` (case, lc), `name`, `type` (dead, live, wind, seismic, other) |
+| Combinations | `name`, `kind` (strength / ULS, service / SLS), then one column per load case (its id or name) holding the factor; blank = 0 |
+
+Both load tables take an optional `case` column (aliases `loadcase`, `lc`). With a Load cases
+table, each value must be a case id or name, and a blank row goes to the first case. Without
+one, every distinct value becomes a case, its type guessed from the name (DL / Dead → dead,
+LL / Live / Imposed → live, WL / Wind → wind, EL / EQ / Seismic → seismic, anything else
+other); rows with a blank case go to "Case 1". With no `case` column at all, the model has one
+case.
 
 Reading rules:
 
@@ -146,13 +171,13 @@ node,fy
 ```
 
 Headings: `[nodes]`, `[members]`, `[supports]`, `[nodal loads]`, `[member loads]`,
-`[sections]`, `[materials]`, `[settings]`. Line numbers in messages are line numbers of the
+`[sections]`, `[materials]`, `[load cases]`, `[combinations]`, `[settings]`. Line numbers in messages are line numbers of the
 whole file.
 
 ## 3. STAAD.Pro `.std` files
 
-Use **Open** on a `.std` file, or **Import → STAAD / file**. You can also paste the text. One
-primary load case is imported. When the file has several, the dialog lets you choose which.
+Use **Open** on a `.std` file, or **Import → STAAD / file**. You can also paste the text. Every
+primary `LOAD n` becomes a load case (id `LCn`), and every `LOAD COMBINATION` a combination.
 
 Supported commands:
 
@@ -170,18 +195,20 @@ Supported commands:
 | `MEMBER RELEASE` | `START / END / BOTH` with FX…MZ |
 | `MEMBER TRUSS` | Truss members |
 | `SUPPORTS` | `FIXED`, `PINNED`, `FIXED BUT FX … MZ` |
-| `LOAD n` | `JOINT LOAD`; `MEMBER LOAD` with `UNI`, `CON`, `CMOM`, `LIN` (incl. the mid-span triangle), `TRAP` in local X/Y/Z, global GX/GY/GZ and projected PX/PY/PZ; `SELFWEIGHT` |
+| `LOAD n [LOADTYPE type] [TITLE title]` | One load case each: the title is its name (else "Load n"); LOADTYPE Dead / Live / Roof Live / Wind / Seismic set its type (others: other). Inside: `JOINT LOAD`; `MEMBER LOAD` with `UNI`, `CON`, `CMOM`, `LIN` (incl. the mid-span triangle), `TRAP` in local X/Y/Z, global GX/GY/GZ and projected PX/PY/PZ; `SELFWEIGHT` |
+| `LOAD COMBINATION n title` | `i f i f …` pairs (over several lines) of primary load numbers and factors. STAAD does not say which limit state: all factors ≤ 1 is read as serviceability, anything larger as strength. Terms naming another combination, `SRSS` / `ABS` combinations and `REPEAT LOAD` are warned about and skipped |
 | Lists | `1 2 5 TO 9 BY 2`, `ALL`, `_GROUP`, `-` continuation lines, `;` separators, `*` comments |
 
 Anything else becomes a warning and never stops the import. That includes plates and solids
 (`ELEMENT …`), offsets, partial and spring releases, spring and enforced supports, floor and
-area loads, temperature loads, load combinations, design parameters and analysis commands.
+area loads, temperature loads, SRSS combinations, design parameters and analysis commands.
 Some details to check after importing:
 
 - A `TABLE ST` section that is not ISMB / ISMC (e.g. `W12X26`), or any other `TABLE` type,
   uses ISMB 300 with a warning. Change it in the editor.
-- `SELFWEIGHT Y -1` (Z with SET Z UP) turns on self-weight. Any other factor or direction, or a
-  member list, becomes member line loads of factor × density × area.
+- The first `SELFWEIGHT Y -1` (Z with SET Z UP) turns on self-weight in its case. Any other
+  factor, direction or member list, or a second such command in another case, becomes member
+  line loads of factor × density × area in that case.
 - `CON` / `CMOM` without a distance act at mid-span.
 - Load offsets (the perpendicular distance d3) are ignored, with a warning.
 - With SET Z UP, member local axes follow FrameForge's Y-up rule. For vertical members this can
@@ -212,7 +239,7 @@ from the address, so a reload keeps your edits. `&format=std|csv|json` forces a 
 For scripts in the page, browser automation (Playwright, Selenium) or the developer console:
 
 ```js
-const report = frameforge.importStd(stdText, { loadCase: 1 });
+const report = frameforge.importStd(stdText);
 // → { name, format: 'std', counts: { nodes, members, … }, plane, warnings: [...] }
 
 frameforge.importCsv(
@@ -225,8 +252,10 @@ frameforge.importCsv(
   { units: { length: 'm', force: 'kN' }, name: 'Cantilever' },
 );
 
-const results = frameforge.analyze(); // results JSON, see below
-results.reactions['1'].mz; // 40 (kN·m)
+const all = frameforge.analyze(); // every case, every combination and the envelope
+all.results['case:C1'].reactions['1'].mz; // 40 (kN·m)
+const u1 = frameforge.analyze({ set: 'U1' }); // one combination (or 'case:DL', 'Dead', …)
+const env = frameforge.analyze({ set: 'envelope' }); // the envelope only
 
 frameforge.load(modelObjectOrJsonText); // the JSON format of section 1
 frameforge.importText(anyText, { filename: 'frame.std' }); // any format, detected
@@ -237,9 +266,9 @@ frameforge.getModel(); // the current model as a plain object (the saved-file fo
 | --- | --- |
 | `load(model)` | — |
 | `importCsv(tables \| bundleText, options)` | `units: { length: 'm' \| 'mm', force: 'kN' \| 'N' }`, `name`, `plane: 'auto' \| 'XY' \| 'none'`, `selfWeight` |
-| `importStd(text, options)` | `loadCase`, `plane`, `name` |
-| `importText(text, options)` | `format`, `filename`, `units`, `plane`, `loadCase`, `name` |
-| `analyze(options)` | `stations: true` adds internal forces along every member |
+| `importStd(text, options)` | `plane`, `name` |
+| `importText(text, options)` | `format`, `filename`, `units`, `plane`, `name` |
+| `analyze(options)` | `set`: one case, combination or `envelope` (a key such as `case:DL` / `combo:U1`, an id or a name); `stations: true` adds internal forces along every member (and the envelope along it) |
 | `getModel()` | — |
 
 Each import replaces the current model, which stays one Undo away. A model with errors throws a
@@ -291,7 +320,7 @@ cat model.json | npx tsx scripts/analyze.ts - --compact
 | --- | --- |
 | `--format json\|csv\|std` | Force the input format |
 | `--length m\|mm`, `--force kN\|N` | CSV units (override a bundle's `[settings]`) |
-| `--load-case N` | STAAD load case |
+| `--set NAME` | Print one set only: a case or combination (key `case:DL` / `combo:U1`, id or name) or `envelope`. Default: every case and combination, and the envelope |
 | `--plane auto\|XY\|none` | Plane-frame mode |
 | `--name NAME` | Model name |
 | `--stations` | Include internal forces along every member |
@@ -299,45 +328,78 @@ cat model.json | npx tsx scripts/analyze.ts - --compact
 | `--compact` | One-line JSON |
 | `-o FILE` | Write to a file |
 
+> **Changed:** `--load-case N` (import one STAAD case) is gone: every case is imported now, and
+> `--set LCN` picks the results of STAAD load N. An unknown `--set` exits with 1 and lists the
+> sets.
+
 Warnings and errors go to stderr. Exit codes: **0** analysed, **1** bad usage or unreadable
 file, **2** the model has errors, **3** the model cannot be analysed. Use `npm run --silent`
 (or `npx tsx` directly) so npm's own banner does not end up in the JSON.
 
 ## 7. Results JSON
 
-`analyze()`, the `analyze` message and the command line all return the same format. Values are
-in kN, m, kN·m and rad:
+`analyze()`, the `analyze` message and the command line all return the same format
+(**version 2**). Values are in kN, m, kN·m and rad. By default it holds every load case, every
+combination and the envelope:
 
 ```jsonc
 {
   "format": "frameforge-results",
-  "version": 1,
+  "version": 2,
   "units": { "force": "kN", "length": "m", "moment": "kN·m", "rotation": "rad", "stress": "kN/m²" },
-  "model": { "name": "PORTAL FRAME", "plane": true, "nodes": 4, "members": 3, "plates": 0, "solids": 0 },
-  "warnings": [],
-  "maxDisplacement": 0.005066,
-  "appliedLoad": [10, -120, 0],
-  "equilibrium": [0, 0, 0, 0, 0, 0], // Σ loads + reactions; ~0
-  "displacements": { "2": { "ux": 0.001982, "uy": -0.0001976, "uz": 0, "rx": 0, "ry": 0, "rz": -0.002123 } },
-  "reactions": { "1": { "fx": 7.489, "fy": 56.99, "fz": 0, "mx": 0, "my": 0, "mz": -5.614 } },
-  "members": {
-    "2": {
-      "length": 6,
-      "start": { "N": -17.49, "Vy": 56.99, "Vz": 0, "T": 0, "My": 0, "Mz": -24.34 },
-      "end": { "N": -17.49, "Vy": -63.01, "Vz": 0, "T": 0, "My": 0, "Mz": -42.41 },
-      "endForces": [/* [Fx, Fy, Fz, Mx, My, Mz] at i, then at j: forces of the joints on the member, local axes */],
-      "max": { "Nmax": -17.49, "Nmin": -17.49, "Vy": -63.01, "Vz": 0, "T": 0, "My": 0, "Mz": 56.85, "deflection": 0.004467 }
+  "model": { "name": "PORTAL FRAME", "plane": true, "nodes": 4, "members": 3, "plates": 0, "solids": 0, "cases": 2, "combinations": 1 },
+  "loadCases": [{ "id": "LC1", "name": "DEAD + LIVE", "type": "dead" }, { "id": "LC2", "name": "WIND ONLY", "type": "wind" }],
+  "loadCombinations": [{ "id": "LC3", "name": "DL + WL", "kind": "strength", "factors": { "LC1": 1.5, "LC2": 1.5 } }],
+  "results": {
+    "case:LC1": { "name": "DEAD + LIVE", "kind": "case", /* the set's results, below */ },
+    "case:LC2": { "name": "WIND ONLY", "kind": "case" },
+    "combo:LC3": {
+      "name": "DL + WL",
+      "kind": "combination",
+      "warnings": [],
+      "maxDisplacement": 0.01246,
+      "appliedLoad": [52.5, -180, 0],
+      "equilibrium": [0, 0, 0, 0, 0, 0], // Σ loads + reactions; ~0
+      "displacements": { "2": { "ux": 0.01032, "uy": -0.0002573, "uz": 0, "rx": 0, "ry": 0, "rz": -0.004013 } },
+      "reactions": { "1": { "fx": -7.584, "fy": 74.19, "fz": 0, "mx": 0, "my": 0, "mz": 32.86 } },
+      "members": {
+        "2": {
+          "length": 6,
+          "start": { "N": -44.92, "Vy": 74.19, "Vz": 0, "T": 0, "My": 0, "Mz": -2.528 },
+          "end": { "N": -44.92, "Vy": -105.8, "Vz": 0, "T": 0, "My": 0, "Mz": -97.39 },
+          "endForces": [/* [Fx, Fy, Fz, Mx, My, Mz] at i, then at j: forces of the joints on the member, local axes */],
+          "max": { "Nmax": -44.92, "Nmin": -44.92, "Vy": -105.8, "Vz": 0, "T": 0, "My": 0, "Mz": -97.39, "deflection": 0.006787 }
+        }
+      },
+      "plates": {},
+      "solids": {}
     }
   },
-  "plates": { "P1": { "maxVonMises": 12345 } },
-  "solids": {},
+  "envelope": {
+    "sets": ["combo:LC3"], // every combination, or every case when there are none
+    "members": {
+      "2": {
+        "length": 6,
+        "max": { "Mz": { "value": 89.21, "x": 2.473, "set": "combo:LC3" } /* N, Vy, Vz, T, My too */ },
+        "min": { "Mz": { "value": -97.39, "x": 6, "set": "combo:LC3" } }
+      }
+    },
+    "reactions": { "1": { "max": { "fx": -7.584 /* … */ }, "min": { /* … */ }, "maxSet": { "fx": "combo:LC3" /* … */ }, "minSet": { /* … */ } } }
+  },
   "import": { "format": "std", "warnings": ["…"] } // command line only
 }
 ```
 
-The numbers are those of `public/samples/portal-frame.std` (load case 1: beam 2 carries
-20 kN/m and joint 2 a 10 kN sway load), rounded to 4 figures. Only some nodes and members
-are shown.
+With `set` (`--set` on the command line) only one set is returned, flat as in version 1 plus
+a `set` field: `{ format, version, units, model, set: { key, name, kind }, warnings,
+displacements, reactions, members, … }`, or `{ …, set: { key: "envelope", … }, envelope }`.
+
+The numbers are those of `public/samples/portal-frame.std`, rounded to 4 figures; only some
+nodes and members are shown.
+
+> **Changed from version 1:** the top-level `displacements`, `reactions` and `members` moved
+> into `results["case:…"]` / `results["combo:…"]`. Ask for one set with `set` to get the old
+> flat shape (with `version: 2`).
 
 Member forces use the app's convention, in member axes:
 

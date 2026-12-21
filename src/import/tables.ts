@@ -21,6 +21,13 @@ import type {
   Restraints6,
 } from '../model3d/types';
 import { CONCRETE, DEFAULT_SECTION_3D, emptyProject3D, STEEL } from '../model3d/types';
+import type {
+  CombinationKind,
+  LoadCase3D,
+  LoadCaseType,
+  LoadCombination3D,
+} from '../model3d/types';
+import { CASE_TYPES, DEFAULT_CASE } from '../model3d/cases';
 import type { CsvRow } from './csv';
 import { normaliseHeader, parseCsv, parseNumber } from './csv';
 import type { ImportIssue, ImportResult, PlaneOption, Units } from './common';
@@ -41,6 +48,10 @@ export interface TableTexts {
   memberLoads?: string;
   sections?: string;
   materials?: string;
+  /** Load cases: id, name, type (dead / live / wind / seismic / other). */
+  cases?: string;
+  /** Load combinations: name, kind, then one factor column per case. */
+  combinations?: string;
 }
 export type TableName = keyof TableTexts;
 
@@ -52,6 +63,8 @@ export const TABLE_NAMES: readonly TableName[] = [
   'memberLoads',
   'sections',
   'materials',
+  'cases',
+  'combinations',
 ];
 
 export interface TableImportOptions {
@@ -182,6 +195,7 @@ const SPECS: Record<TableName, Column[]> = {
     col('mx', ['momentx'], 'moment'),
     col('my', ['momenty'], 'moment'),
     col('mz', ['momentz'], 'moment'),
+    col('case', ['loadcase', 'lc', 'caseid', 'loadcaseid']),
   ],
   memberLoads: [
     col('member', ['id', 'memberid', 'element', 'elementid', 'elem', 'beam'], 'none', true),
@@ -200,6 +214,7 @@ const SPECS: Record<TableName, Column[]> = {
       'length',
     ),
     col('b', ['d2', 'end', 'to', 'x2', 'bend'], 'length'),
+    col('case', ['loadcase', 'lc', 'caseid', 'loadcaseid']),
   ],
   sections: [
     col('name', ['section', 'id', 'designation', 'label'], 'none', true),
@@ -214,6 +229,16 @@ const SPECS: Record<TableName, Column[]> = {
     col('nu', ['poisson', 'poissonsratio', 'v'], 'none'),
     col('density', ['weightdensity', 'unitweight', 'gamma', 'weight', 'dens'], 'density'),
   ],
+  cases: [
+    col('id', ['case', 'caseid', 'lc', 'loadcase', 'number', 'no'], 'none', true),
+    col('name', ['title', 'description', 'label']),
+    col('type', ['kind', 'loadtype', 'category']),
+  ],
+  // Read by `readCombinations` (one factor column per case); listed for the column names.
+  combinations: [
+    col('name', ['combination', 'combo', 'title'], 'none', true),
+    col('kind', ['limit', 'limitstate', 'type']),
+  ],
 };
 
 export const TABLE_LABELS: Record<TableName, string> = {
@@ -224,6 +249,8 @@ export const TABLE_LABELS: Record<TableName, string> = {
   memberLoads: 'Member loads',
   sections: 'Sections',
   materials: 'Materials',
+  cases: 'Load cases',
+  combinations: 'Combinations',
 };
 
 /** Default column order of each table (also the order used without a header). */
@@ -460,6 +487,115 @@ const LOAD_KINDS: Record<string, LoadKind> = {
   cmom: 'moment',
   couple: 'moment',
 };
+
+/** Case type from a case's id or name: DL / Dead → dead, LL / Live → live, … */
+export function guessCaseType(text: string): LoadCaseType | null {
+  const t = text.trim().toLowerCase();
+  if (/^(dl|dead|d|sw|self|g|gk|permanent)\b|^dead/.test(t)) return 'dead';
+  if (/^(ll|il|live|imposed|l|q|qk|roof ?live)\b|^live|^imposed/.test(t)) return 'live';
+  if (/^(wl|wind|w)\b|^wind/.test(t)) return 'wind';
+  if (/^(el|eq|seismic|earthquake|e)\b|^seism|^earthq/.test(t)) return 'seismic';
+  if (t === 'other') return 'other';
+  return null;
+}
+
+const COMBINATION_KINDS: Record<string, CombinationKind> = {
+  strength: 'strength',
+  ultimate: 'strength',
+  uls: 'strength',
+  u: 'strength',
+  service: 'service',
+  serviceability: 'service',
+  sls: 'service',
+  s: 'service',
+};
+
+/**
+ * The combinations table: a header row with `name` (or `id`), optional `kind` (strength /
+ * service), then one column per load case (its id or name) holding the factors; a blank
+ * factor is 0.
+ */
+function readCombinations(
+  text: string,
+  cases: LoadCase3D[],
+  errors: ImportIssue[],
+): LoadCombination3D[] {
+  const where = 'combinations';
+  const { rows, separator } = parseCsv(text);
+  if (rows.length === 0) return [];
+  const header = rows[0];
+  let nameCol = -1;
+  let idCol = -1;
+  let kindCol = -1;
+  const caseCols: Array<{ index: number; id: string }> = [];
+  header.cells.forEach((cell, index) => {
+    const key = normaliseHeader(cell);
+    if (nameCol < 0 && ['name', 'combination', 'combo', 'title'].includes(key)) nameCol = index;
+    else if (idCol < 0 && key === 'id') idCol = index;
+    else if (kindCol < 0 && ['kind', 'limit', 'limitstate', 'type'].includes(key)) kindCol = index;
+    else {
+      const t = cell.trim();
+      const found =
+        cases.find((c) => c.id === t) ??
+        cases.find((c) => c.name.toLowerCase() === t.toLowerCase());
+      if (found) caseCols.push({ index, id: found.id });
+      else
+        errors.push({ where, line: header.line, message: `Column "${cell}" is not a load case.` });
+    }
+  });
+  if (nameCol < 0 && idCol < 0) {
+    errors.push({
+      where,
+      line: header.line,
+      message: 'The combinations table needs a "name" column.',
+    });
+    return [];
+  }
+  const out: LoadCombination3D[] = [];
+  const taken = new Set(cases.map((c) => c.id));
+  let strength = 0;
+  let service = 0;
+  for (const row of rows.slice(1)) {
+    const cell = (k: number) => (k >= 0 ? (row.cells[k] ?? '').trim() : '');
+    const name = cell(nameCol) || cell(idCol);
+    const kindText = cell(kindCol).toLowerCase();
+    const kind = kindText ? COMBINATION_KINDS[kindText] : 'strength';
+    if (!name) {
+      errors.push({ where, line: row.line, message: 'Missing combination name.' });
+      continue;
+    }
+    if (!kind) {
+      errors.push({
+        where,
+        line: row.line,
+        message: `Kind "${cell(kindCol)}" is not understood; use strength or service.`,
+      });
+      continue;
+    }
+    const factors: Record<string, number> = {};
+    let bad = false;
+    for (const { index, id } of caseCols) {
+      const t = cell(index);
+      if (!t) continue;
+      const f = parseNumber(t, separator);
+      if (!Number.isFinite(f)) bad = true;
+      else if (f !== 0) factors[id] = (factors[id] ?? 0) + f;
+    }
+    if (bad) {
+      errors.push({
+        where,
+        line: row.line,
+        message: `Combination "${name}" has a factor that is not a number.`,
+      });
+      continue;
+    }
+    let id = cell(idCol) || (kind === 'strength' ? `U${++strength}` : `S${++service}`);
+    while (taken.has(id)) id = `${id}'`;
+    taken.add(id);
+    out.push({ id, name, kind, factors });
+  }
+  return out;
+}
 
 /** Builds a project from the text of each table. */
 export function importTables(tables: TableTexts, options: TableImportOptions = {}): ImportResult {
@@ -705,6 +841,51 @@ export function importTables(tables: TableTexts, options: TableImportOptions = {
   }
   project.supports = supports;
 
+  // Load cases: from the cases table, or made up from the values of the `case` columns.
+  const casesTable = read('cases');
+  const cases: LoadCase3D[] = [];
+  for (const r of casesTable?.rows ?? []) {
+    const id = r.text.id?.trim();
+    const typeText = r.text.type?.trim().toLowerCase() ?? '';
+    const type = typeText
+      ? (CASE_TYPES as readonly string[]).includes(typeText)
+        ? (typeText as LoadCaseType)
+        : guessCaseType(typeText)
+      : null;
+    if (!id) err('load cases', r.line, 'Missing case id.');
+    else if (cases.some((c) => c.id === id))
+      err('load cases', r.line, `Load case "${id}" is listed twice.`);
+    else if (typeText && !type) {
+      err(
+        'load cases',
+        r.line,
+        `Load case type "${r.text.type}" is not understood; use dead, live, wind, seismic or other.`,
+      );
+    } else {
+      const name = r.text.name?.trim() || id;
+      cases.push({ id, name, type: type ?? guessCaseType(`${id} ${name}`) ?? 'other' });
+    }
+  }
+  const fromTable = cases.length > 0;
+  /** The case of a load row; null (and an error) when it names an unknown case. */
+  const caseOfRow = (text: string | undefined, where: string, line: number): string | null => {
+    const t = text?.trim() ?? '';
+    if (!t) {
+      if (fromTable) return cases[0].id;
+      if (!cases.some((c) => c.id === DEFAULT_CASE.id)) cases.unshift({ ...DEFAULT_CASE });
+      return DEFAULT_CASE.id;
+    }
+    const found =
+      cases.find((c) => c.id === t) ?? cases.find((c) => c.name.toLowerCase() === t.toLowerCase());
+    if (found) return found.id;
+    if (fromTable) {
+      err(where, line, `Load case "${t}" is not in the load cases table.`);
+      return null;
+    }
+    cases.push({ id: t, name: t, type: guessCaseType(t) ?? 'other' });
+    return t;
+  };
+
   const loads: ProjectLoad3D[] = [];
   const nodalTable = read('nodalLoads');
   for (const r of nodalTable?.rows ?? []) {
@@ -713,6 +894,8 @@ export function importTables(tables: TableTexts, options: TableImportOptions = {
       err('nodal loads', r.line, `Load at node "${node}", which is not in the nodes table.`);
       continue;
     }
+    const inCase = caseOfRow(r.text.case, 'nodal loads', r.line);
+    if (inCase === null) continue;
     const keys = ['fx', 'fy', 'fz', 'mx', 'my', 'mz'] as const;
     const v = keys.map((k) => (r.text[k]?.trim() ? r.num(k) : 0));
     if (!v.every(Number.isFinite)) {
@@ -738,6 +921,7 @@ export function importTables(tables: TableTexts, options: TableImportOptions = {
       mx,
       my,
       mz,
+      case: inCase,
     });
   }
 
@@ -790,6 +974,8 @@ export function importTables(tables: TableTexts, options: TableImportOptions = {
       );
       continue;
     }
+    const inCase = caseOfRow(r.text.case, where, r.line);
+    if (inCase === null) continue;
     const id = `L${loads.length + 1}`;
     if (kind === 'point' || kind === 'moment') {
       if (a === undefined) {
@@ -798,8 +984,8 @@ export function importTables(tables: TableTexts, options: TableImportOptions = {
       }
       loads.push(
         kind === 'point'
-          ? { id, kind: 'point', members: [member], direction, P: w1, a }
-          : { id, kind: 'moment', members: [member], direction, M: w1, a },
+          ? { id, kind: 'point', members: [member], direction, P: w1, a, case: inCase }
+          : { id, kind: 'moment', members: [member], direction, M: w1, a, case: inCase },
       );
       continue;
     }
@@ -807,13 +993,26 @@ export function importTables(tables: TableTexts, options: TableImportOptions = {
       err(where, r.line, `A linear load on member "${member}" needs w2.`);
       continue;
     }
-    const load: ProjectLoad3D = { id, kind: 'distributed', members: [member], direction, w1 };
+    const load: ProjectLoad3D = {
+      id,
+      kind: 'distributed',
+      members: [member],
+      direction,
+      w1,
+      case: inCase,
+    };
     if (kind === 'linear' && w2 !== undefined && w2 !== w1) load.w2 = w2;
     if (a !== undefined && a > tol) load.a = a;
     if (b !== undefined && b < L - tol) load.b = b;
     loads.push(load);
   }
   project.loads = loads;
+  if (cases.length === 0) cases.push({ ...DEFAULT_CASE });
+  project.loadCases = cases;
+  project.combinations = tables.combinations?.trim()
+    ? readCombinations(tables.combinations, cases, errors)
+    : [];
+  counts.combinations = project.combinations.length;
 
   const finished = finishProject(project, options.plane ?? 'auto', errors);
   return { ...finished, errors, warnings, counts, format: 'csv' };
@@ -833,6 +1032,11 @@ const BUNDLE_SECTIONS: Record<string, TableName | 'settings'> = {
   elementloads: 'memberLoads',
   sections: 'sections',
   materials: 'materials',
+  cases: 'cases',
+  loadcases: 'cases',
+  combinations: 'combinations',
+  combos: 'combinations',
+  loadcombinations: 'combinations',
   settings: 'settings',
   options: 'settings',
   units: 'settings',

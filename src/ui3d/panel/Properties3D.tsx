@@ -79,7 +79,7 @@ function SelectionLoads({ selection }: { selection: Selection3D }) {
           <button
             type="button"
             onClick={() => {
-              const r = addDefaultLoad(project, chosen, selection.ids);
+              const r = addDefaultLoad(project, chosen, selection.ids, state.toolOptions.loadCase);
               dispatch({ type: 'edit', project: r.project });
             }}
           >

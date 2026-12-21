@@ -508,7 +508,10 @@ describe('from2D', () => {
       mx: 0,
       my: 0,
       mz: 5,
+      // A 2D model has one load set: one case, "Case 1".
+      case: 'C1',
     });
+    expect(p3.loadCases).toEqual([{ id: 'C1', name: 'Case 1', type: 'other' }]);
     // M1 runs left to right: local y unchanged. M2 runs right to left: local y flips.
     expect(byId.get('L2')).toMatchObject({ members: ['M1'], direction: 'localY', w1: 2 });
     expect(byId.get('L3')).toMatchObject({ members: ['M2'], direction: 'localY', w1: -2 });
@@ -521,6 +524,7 @@ describe('from2D', () => {
       direction: 'globalZ',
       M: 6,
       a: 2,
+      case: 'C1',
     });
     expect(byId.get('L10')).toEqual({
       id: 'L10',
@@ -531,6 +535,7 @@ describe('from2D', () => {
       w2: -3,
       a: 1,
       b: 4,
+      case: 'C1',
     });
   });
 

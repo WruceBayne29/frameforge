@@ -570,7 +570,90 @@ By Müller-Breslau's principle the influence line of a force equals the deflecte
 corresponding constraint is released and given a unit displacement; the tests check FrameForge's
 lines against those closed forms and, ordinate by ordinate, against full static analyses.
 
-## 11. Limitations
+## 11. Load cases, combinations and envelopes (`cases.ts`, `model3d/cases.ts`)
+
+### 11.1 One factorisation, many load cases
+
+The stiffness $K$ depends on the structure only, not on the loads. With load cases
+$F_1, \dots, F_n$ it is assembled and factorised once ($K = LDL^T$, §6.2), and each case is
+one more forward and back substitution:
+
+$$
+K u_i = F_i \quad (i = 1 \dots n), \qquad \text{cost} \approx \text{one factorisation} + n
+\text{ substitutions.}
+$$
+
+Every case is recovered (element forces, reactions, the mechanism check of §6.3) exactly as a
+single analysis would; a case whose loads push on a mechanism is an error that names the case.
+The equation numbering (RCM, inactive DOFs) depends on the elements and supports only, so it is
+the same for every case; the code asserts it.
+
+### 11.2 Combinations by superposition
+
+The analysis is linear, so a combination $C = \sum_i \gamma_i \, \text{case}_i$ has
+
+$$
+u_C = \sum_i \gamma_i u_i, \qquad R_C = \sum_i \gamma_i R_i ,
+$$
+
+and the same for the applied load and the equilibrium check. No further solve is needed.
+Member diagrams are recovered from $u_C$ with the member rebuilt with the combination's own
+loads ($\gamma_i$ times each case's member loads and self-weight): its sections at load
+discontinuities and points of zero shear are then those of the combination, so the extremes
+are exact. Plate and solid stresses depend on the displacements only (§3–4) and are recovered
+from $u_C$. The tests check that every number of a combination agrees with a direct analysis
+of the summed, factored loads to $10^{-10}$ of the largest value of its kind, on frames with
+hinges, plates and solids.
+
+### 11.3 Envelopes
+
+The envelope over a list of results (every combination, or every case when there are none)
+is, for each member and each of $N, V_y, V_z, T, M_y, M_z$,
+
+$$
+F^{\max}(x) = \max_k F_k(x), \qquad F^{\min}(x) = \min_k F_k(x),
+$$
+
+evaluated at **every section any of the results uses**: the equal divisions, each result's load
+positions (both sides of a jump) and its points of zero shear. Each $F_k(x)$ is computed exactly
+from the end forces and member loads of result $k$, not interpolated, so a peak of one
+combination at another's load position is not missed. The envelope records which result gives
+each value, and does the same for every reaction component. Displacements are not enveloped
+(a max/min deflected shape is not a shape). A test checks the envelope against brute force: its
+extremes equal the largest and smallest station values over all results.
+
+### 11.4 Combination templates
+
+The template writes the limit-state combinations from the case types. All dead cases act
+together as DL and all live cases as LL; each wind or seismic case is a separate lateral action
+taken with both signs; cases of type "other" are left out.
+
+| Limit state | Combinations | Source |
+| --- | --- | --- |
+| Strength | $1.5(DL + LL)$ | IS 800:2007 Table 4 (DL + LL) |
+| Strength | $1.2(DL + LL \pm WL)$, $1.5(DL \pm WL)$, $0.9\,DL \pm 1.5\,WL$ | IS 800:2007 Table 4 with the combinations of IS 875 (Part 5):1987 cl. 6.3; $0.9\,DL$ where dead load helps stability (Table 4 note) |
+| Strength | $1.2(DL + LL \pm EL)$, $1.5(DL \pm EL)$, $0.9\,DL \pm 1.5\,EL$ | IS 1893 (Part 1):2016 cl. 6.3.2.2 |
+| Serviceability | $DL + LL$, $DL + 0.8\,LL \pm 0.8\,WL/EL$, $DL \pm WL/EL$ | IS 800:2007 Table 4 |
+
+The generated combinations can be edited or deleted. IS 800 Table 4 also gives factors for a
+leading and accompanying live load (1.05, and 0.6 for accompanying wind); the template uses the
+common simplified form above, and users who apply the accompanying factors edit the table.
+
+### 11.5 Design and modal mass
+
+The IS 800 check (§12 of THEORY.md) runs on every strength combination; each member reports
+the governing one, with the highest utilisation. Without combinations every case is checked as
+it is, so a one-case model gives exactly the old result. The deflection check takes the largest
+member deflection relative to its chord under the service combinations (or the cases) against
+span / 300 (IS 800 Table 6, elements not susceptible to cracking; editable).
+
+For modal analysis, downward ($-Y$) loads of a chosen case or combination are added as nodal
+masses $m = |F_y| / g$: nodal forces directly, member line and point loads to the end nodes by
+statics, plate pressures a quarter to each corner. The default source is every dead case plus
+25 % of every live case, the seismic weight of IS 1893 (Part 1):2016 cl. 7.3.1 for
+imposed loads up to 3 kN/m². Influence lines are unaffected (they are unit-load responses).
+
+## 12. Limitations
 
 - Linear elastic, small displacements; no P-Δ, buckling, cracking or yielding.
 - Beams are Euler–Bernoulli (no shear deformation) with uniform torsion (no warping); the
@@ -580,11 +663,12 @@ lines against those closed forms and, ordinate by ordinate, against full static 
   loads give nodal forces only.
 - Solid and plate stresses are element values; there is no stress smoothing or error estimate.
 - The UI computes the torsion constant of rolled sections as $\sum b t^3/3$, ignoring fillets.
-- One load case per analysis.
+- Combinations are linear superposition only (no load-dependent effects, no SRSS of modal
+  results).
 - Modal analysis: consistent mass without rotary inertia of bending; no damping or
   time-history response. Influence lines: point loads moving along members, not over plates.
 
-## 12. References
+## 13. References
 
 1. Bathe, K.-J. and Dvorkin, E. N. (1985). A four-node plate bending element based on
    Mindlin/Reissner plate theory and a mixed interpolation. *Int. J. Numer. Meth. Engng* 21,
