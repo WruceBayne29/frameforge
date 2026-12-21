@@ -74,6 +74,11 @@ export interface DesignSettings3D {
    * the lateral-torsional buckling length.
    */
   ky: number;
+  /**
+   * Serviceability limit: span / deflectionLimit for the largest member deflection under the
+   * service combinations (IS 800 Table 6: span/300 for elements not susceptible to cracking).
+   */
+  deflectionLimit?: number;
 }
 
 export const DEFAULT_DESIGN_3D: DesignSettings3D = {
@@ -81,6 +86,7 @@ export const DEFAULT_DESIGN_3D: DesignSettings3D = {
   laterallyRestrained: false,
   kz: 1,
   ky: 1,
+  deflectionLimit: 300,
 };
 
 export interface ProjectMember3D {
@@ -120,6 +126,8 @@ export interface ProjectSolid3D {
 export interface NodalLoad3P {
   id: string;
   kind: 'nodal';
+  /** Id of the load case the load belongs to (default: the project's first case). */
+  case?: string;
   nodes: string[];
   fx: number;
   fy: number;
@@ -133,6 +141,8 @@ export interface NodalLoad3P {
 export interface MemberDistributedLoad3P {
   id: string;
   kind: 'distributed';
+  /** Id of the load case the load belongs to (default: the project's first case). */
+  case?: string;
   members: string[];
   direction: MemberLoadDirection;
   w1: number;
@@ -146,6 +156,8 @@ export interface MemberDistributedLoad3P {
 export interface MemberPointLoad3P {
   id: string;
   kind: 'point';
+  /** Id of the load case the load belongs to (default: the project's first case). */
+  case?: string;
   members: string[];
   direction: MemberLoadDirection;
   P: number;
@@ -156,6 +168,8 @@ export interface MemberPointLoad3P {
 export interface MemberMomentLoad3P {
   id: string;
   kind: 'moment';
+  /** Id of the load case the load belongs to (default: the project's first case). */
+  case?: string;
   members: string[];
   direction: MemberLoadDirection;
   M: number;
@@ -166,6 +180,8 @@ export interface MemberMomentLoad3P {
 export interface PlatePressureLoad3P {
   id: string;
   kind: 'pressure';
+  /** Id of the load case the load belongs to (default: the project's first case). */
+  case?: string;
   plates: string[];
   direction: 'localZ' | GlobalDirection;
   p: number;
@@ -175,6 +191,8 @@ export interface PlatePressureLoad3P {
 export interface PlatePointLoad3P {
   id: string;
   kind: 'platePoint';
+  /** Id of the load case the load belongs to (default: the project's first case). */
+  case?: string;
   plates: string[];
   direction: 'localZ' | GlobalDirection;
   P: number;
@@ -186,6 +204,8 @@ export interface PlatePointLoad3P {
 export interface SolidFaceLoad3P {
   id: string;
   kind: 'face';
+  /** Id of the load case the load belongs to (default: the project's first case). */
+  case?: string;
   solids: string[];
   face: SolidFace;
   direction: 'normal' | GlobalDirection;
@@ -229,6 +249,41 @@ export interface Project3D {
   plane?: ProjectPlane;
   /** Lumped nodal masses for modal analysis, tonnes (t = kN·s²/m), acting in X, Y and Z. */
   masses?: ProjectMass3D[];
+  /**
+   * Primary load cases. A project without them (older files) has one case, "Case 1", that
+   * every load belongs to (see `projectCases`).
+   */
+  loadCases?: LoadCase3D[];
+  /** Load combinations (linear superposition of cases). */
+  combinations?: LoadCombination3D[];
+  /** Case the self-weight belongs to (default: the first dead case, else the first case). */
+  selfWeightCase?: string;
+  /**
+   * Case or combination whose gravity loads (−Y) are added to the modal mass as load / g.
+   * Default: every dead case plus 25 % of every live case (IS 1893-1 cl. 7.3.1).
+   */
+  modalMass?: string;
+}
+
+/** What a primary load case represents; drives the IS 800 / IS 875 combination templates. */
+export type LoadCaseType = 'dead' | 'live' | 'wind' | 'seismic' | 'other';
+
+export interface LoadCase3D {
+  id: string;
+  name: string;
+  type: LoadCaseType;
+}
+
+/** Strength (ultimate limit state) or serviceability combination. */
+export type CombinationKind = 'strength' | 'service';
+
+/** A linear combination of primary load cases: Σ factor × case. */
+export interface LoadCombination3D {
+  id: string;
+  name: string;
+  kind: CombinationKind;
+  /** Factor on each case, by case id; cases left out have factor 0. */
+  factors: Record<string, number>;
 }
 
 export interface ProjectMass3D {
@@ -261,5 +316,7 @@ export function emptyProject3D(name = 'Untitled'): Project3D {
     customSections: [],
     selfWeight: false,
     design: { ...DEFAULT_DESIGN_3D },
+    loadCases: [{ id: 'DL', name: 'Dead', type: 'dead' }],
+    combinations: [],
   };
 }
