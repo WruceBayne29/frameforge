@@ -12,12 +12,12 @@ export interface Example {
 const simpleBeam = () =>
   buildProject(
     'Simply supported beam',
-    'An 8 m ISMB 400 beam carrying a 20 kN/m UDL and a 50 kN point load.',
+    'An 8 m ISMB 450 beam carrying a 20 kN/m UDL and a 50 kN point load.',
     (b) => {
       b.design({ laterallyRestrained: true });
       const a = b.node(0, 0);
       const c = b.node(8, 0);
-      const m = b.member(a, c, 'ISMB 400');
+      const m = b.member(a, c, 'ISMB 450');
       b.support(a, 'pinned');
       b.support(c, 'rollerX');
       b.udl(m, 20);

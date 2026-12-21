@@ -253,8 +253,8 @@ members".
     case as it is, which reproduces the old design results exactly (the 2D-equivalence design
     suite is unchanged). `analyzeProject3D` keeps its meaning (every load at factor 1).
 72. **Templates: the common 1.2 (DL + LL ± WL) form of IS 800 Table 4**, not the leading /
-    accompanying split (1.05 LL, 0.6 WL); EL forms from IS 1893-1 cl. 6.3.2.2; service
-    DL + 0.8 LL ± 0.8 WL/EL. All dead cases act as one DL and all live cases as one LL; each
+    accompanying split (1.05 LL, 0.6 WL) — *superseded by 80*; EL forms from IS 1893-1
+    cl. 6.3.2.2; service DL + 0.8 LL ± 0.8 WL/EL. All dead cases act as one DL and all live cases as one LL; each
     wind or seismic case is its own lateral action with both signs; "other" cases are left out
     and the user is told. The generated set replaces the existing one (Undo restores it).
 73. **Deflection check added: span / 300 under the service combinations** (IS 800 Table 6),
@@ -281,5 +281,31 @@ members".
     the envelope keeps the same base result); the e2e run caught it.
 79. **The building-frame example now fails some members (15 of 36 at up to 1.10)** under the
     factored combinations. Its loads were service-level before; it was kept as an honest
-    illustration of what factored combinations do rather than resized.
+    illustration of what factored combinations do rather than resized. *Superseded by 81.*
+80. **Templates follow every row of IS 800:2007 Table 4 (cl. 5.3.3).** Strength: 1.5 DL +
+    1.5 LL; 1.2 DL + 1.2 LL ± 0.6 WL (the row missing from 72); 1.2 DL + 1.2 LL ± 1.2 WL;
+    1.5 DL ± 1.5 WL; 0.9 DL ± 1.5 WL (footnote 2: dead load relieving). The same with EL, which
+    also matches IS 1893 (Part 1):2016 cl. 6.3.2.2. With several live cases, footnote 1 makes
+    the leading one the case with the larger effect — that differs between members, so one
+    combination is written per choice of leading case, the others taking the accompanying
+    factor (1.05 in the 1.5 row and in the 0.6 WL row, 0.53 in the 1.2 WL row). The
+    serviceability rows (DL + LL; DL + 0.8 LL ± 0.8 WL/EL; DL ± WL/EL) have equal leading and
+    accompanying factors, so they are not expanded (that would only repeat combinations). WL
+    and EL are never combined; each wind or seismic case is its own family with both signs.
+    Without a live case the LL rows are dropped: 1.5 DL, 1.5 (DL ± WL) and 0.9 DL ± 1.5 WL
+    bound them (the 1.2 DL ± 0.6 / 1.2 WL points lie inside that range of factors). The
+    accidental (DL + LL + AL) and erection (DL + ER) rows are not generated: there are no case
+    types for them, and users add them by hand. Combinations stored in files are not touched;
+    only "Generate" writes the new set.
+81. **Examples resized for the factored combinations, loads kept.** Building frame: the 6 m
+    beams along X ISMB 400 → ISMB 450 (the 5 m beams along Z stay ISMB 400; the SHS 300×12
+    custom columns are not checked by the IS 800 module, and their elastic stress is at most
+    104 MPa, 0.46 of fy/γm0). Plane portal frame: columns ISMB 400 → ISMB 450. Two examples
+    without combinations also failed and were resized: the braced frame's diagonals ISMC 150 →
+    ISMC 200, and the pin-ended secondary beam ISMB 300 → ISMB 350. The 2D simple beam failed
+    the span/300 deflection check of 73 under its one case (1.42); it is ISMB 450 now in the
+    2D library too, which the 2D-equivalence suite compares live, so it still holds. A test
+    checks every example passes, and that examples with combinations stay at or below 0.95.
+    The heavier columns suggested for the building frame were not needed: none of its columns
+    is near capacity.
 

@@ -874,8 +874,8 @@ try {
   const pickerOptions = async () => picker.locator('option').allInnerTexts();
   const options = await pickerOptions();
   check(
-    'the results picker lists 4 cases, 22 combinations and the envelope',
-    options.length === 27 && options.at(-1).startsWith('Envelope (22'),
+    'the results picker lists 4 cases, 26 combinations and the envelope',
+    options.length === 31 && options.at(-1).startsWith('Envelope (26'),
     `${options.length} options`,
   );
   check(
@@ -888,7 +888,7 @@ try {
   const combosTable = page.locator('table[aria-label="Load combinations"] tbody tr');
   check(
     'the Load cases tab lists the cases and the combinations',
-    (await casesTable.count()) === 4 && (await combosTable.count()) === 22,
+    (await casesTable.count()) === 4 && (await combosTable.count()) === 26,
     `${await casesTable.count()} cases, ${await combosTable.count()} combinations`,
   );
   await page.locator('select[aria-label="Type of the new load case"]').selectOption('seismic');
@@ -912,8 +912,10 @@ try {
       .evaluateAll((inputs) => inputs.map((i) => i.value))
   ).join(' | ');
   check(
-    'the template adds the seismic forms',
-    (await combosTable.count()) === 22 + 6 + 4 &&
+    'the template adds the seismic forms of IS 800 Table 4',
+    // 8 strength (± 0.6 EL, ± 1.2 EL, 1.5 (DL ± EL), 0.9 DL ± 1.5 EL) and 4 service rows.
+    (await combosTable.count()) === 26 + 8 + 4 &&
+      generated.includes('1.2 (Dead + Live) + 0.6 EQ X') &&
       generated.includes('1.2 (Dead + Live + EQ X)') &&
       generated.includes('0.9 Dead − 1.5 EQ X'),
     `${await combosTable.count()} combinations`,

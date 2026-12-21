@@ -265,7 +265,7 @@ export interface Project3D {
   modalMass?: string;
 }
 
-/** What a primary load case represents; drives the IS 800 / IS 875 combination templates. */
+/** What a primary load case represents; drives the IS 800:2007 Table 4 combination templates. */
 export type LoadCaseType = 'dead' | 'live' | 'wind' | 'seismic' | 'other';
 
 export interface LoadCase3D {

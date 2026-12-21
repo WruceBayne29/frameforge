@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { parseProject3DText, serializeProject3D } from '../io/projectFile3d';
 import { decodeProject3D, encodeProject3D } from '../io/share3d';
-import { modelSize3D, nodalField, resultPeaks3D, toSolverModel3D } from '../model3d';
+import {
+  analyzeProjectCases,
+  designProject3D,
+  modelSize3D,
+  nodalField,
+  resultPeaks3D,
+  toSolverModel3D,
+} from '../model3d';
 import type { Project3D } from '../model3d';
 import { analyze3d } from '../solver3d';
 import type { AnalysisResult3D } from '../solver3d';
@@ -84,6 +91,37 @@ describe('3D example library', () => {
         expect(parseProject3DText(serializeProject3D(project))).toEqual(project);
         expect(await decodeProject3D(await encodeProject3D(project))).toEqual(project);
       });
+    });
+  }
+});
+
+/**
+ * Examples meant to fail their IS 800 check, to show a failing member. None at present; an
+ * example added here needs a comment saying why it fails on purpose.
+ */
+const MEANT_TO_FAIL = new Set<string>();
+
+describe('every example passes its IS 800 check', () => {
+  for (const example of EXAMPLES_3D.filter((e) => !MEANT_TO_FAIL.has(e.id))) {
+    const project = example.build();
+    const design = designProject3D(project, analyzeProjectCases(project));
+    const members = Object.values(design);
+    if (members.length === 0) continue;
+    const withCombinations = (project.combinations ?? []).length > 0;
+    it(`${example.name}: strength over ${withCombinations ? 'every strength combination' : 'its loads'}, and deflection`, () => {
+      for (const m of members) {
+        expect(m.result.ok, `${m.memberId} ${m.section}`).toBe(true);
+        expect(m.result.utilisation, `${m.memberId} ${m.section}`).toBeLessThan(1);
+        expect(m.deflection?.ratio ?? 0, `${m.memberId} deflection`).toBeLessThanOrEqual(1);
+      }
+      if (withCombinations) {
+        // Sized for a margin under the IS 800:2007 Table 4 combinations.
+        const peak = Math.max(...members.map((m) => m.result.utilisation));
+        expect(peak).toBeLessThanOrEqual(0.95);
+        // Every strength combination was checked on every member.
+        const strength = (project.combinations ?? []).filter((c) => c.kind === 'strength');
+        for (const m of members) expect(m.perSet).toHaveLength(strength.length);
+      }
     });
   }
 });

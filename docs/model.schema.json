@@ -833,7 +833,7 @@
         "type": {
           "enum": ["dead", "live", "wind", "seismic", "other"],
           "default": "other",
-          "description": "Used by the IS 800 / IS 875 combination templates."
+          "description": "Used by the IS 800:2007 Table 4 combination templates."
         }
       },
       "examples": [
