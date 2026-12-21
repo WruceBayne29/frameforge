@@ -20,6 +20,7 @@ import {
   utilisationRgb,
 } from '../model3d';
 import type { DiagramKind3D, MemberDesign3D, Project3D, ProjectLoad3D } from '../model3d';
+import { combinationFormula, projectCases, projectCombinations } from '../model3d';
 import type { AnalysisResult3D, ModalResult3D, Station3D, Vec3 } from '../solver3d';
 
 export interface ReportImage {
@@ -42,6 +43,8 @@ export interface ReportInput3D {
   date?: Date;
   /** Link back to the live model, printed on the first page. */
   shareUrl?: string;
+  /** Name of the load case or combination the results are for. */
+  shownSet?: string;
   /** Compress the PDF streams (default true; tests read the text uncompressed). */
   compress?: boolean;
 }
@@ -1050,6 +1053,30 @@ export function buildReport3D(input: ReportInput3D): jsPDF {
 
   // ---- Inputs ----
   heading('1. Input data');
+  {
+    const cases = projectCases(project);
+    const combos = projectCombinations(project);
+    if (cases.length > 1 || combos.length > 0) {
+      subheading('Load cases');
+      table(
+        ['Id', 'Name', 'Type'],
+        cases.map((c) => [c.id, c.name, c.type]),
+      );
+      if (combos.length > 0) {
+        subheading('Load combinations');
+        table(
+          ['Id', 'Name', 'Limit state', 'Combination'],
+          combos.map((c) => [
+            c.id,
+            c.name,
+            c.kind === 'strength' ? 'ULS' : 'SLS',
+            combinationFormula(project, c.factors),
+          ]),
+          { what: 'combinations' },
+        );
+      }
+    }
+  }
   paragraph(
     'Units: kN, m, kNm; E in GPa, A in cm², I and J in cm4, plate thickness in mm. Global axes are ' +
       'right-handed with Y up. Linear elastic, small-displacement analysis by the direct stiffness / ' +
@@ -1175,6 +1202,8 @@ export function buildReport3D(input: ReportInput3D): jsPDF {
 
   // ---- Results ----
   heading('2. Analysis results');
+  if (input.shownSet)
+    paragraph(`Results for: ${input.shownSet}. The design checks use every strength combination.`);
   paragraph(
     'Sign conventions: reactions act on the structure in global axes; member forces are in the ' +
       "member's local axes (x along the member, y 'web up'); axial force N is positive in tension; " +
