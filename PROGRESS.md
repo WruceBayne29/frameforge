@@ -28,7 +28,7 @@ Goal: several primary load cases, combinations and envelopes. Stacked on PR #3
   with generated combinations.
 - [x] **PDF**: cases and combinations, envelope section, governing combination and deflection
   columns.
-- [x] **e2e**: 179 / 179 on `npm run build && npx vite preview` (37 new or changed checks).
+- [x] **e2e**: 179 / 179 on `npm run build && npx vite preview` (18 new checks; the STAAD import checks were rewritten for multi-case files).
 - [x] **Docs**: README, THEORY_3D §11, IMPORT.md (v2, `--set`, CSV case tables), DECISIONS
   68–79.
 
