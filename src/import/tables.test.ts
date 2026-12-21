@@ -412,3 +412,92 @@ Steel,200000
     expect(text).toContain('settings line 9: Setting "colour,red" is not understood.');
   });
 });
+
+describe('load cases and combinations in tables', () => {
+  it('makes cases from the case column, guessing their type', () => {
+    const p = ok(
+      importTables({
+        ...BEAM,
+        nodalLoads: 'node,fy,case\n2,-1,DL\n3,-2,Live\n2,5,\n3,1,EQ-X\n2,1,Crane',
+        memberLoads: 'member,type,direction,w1,case\nM1,udl,GY,-1,DL\nM2,udl,GY,-1,wind',
+      }),
+    );
+    // Loads with no case go to "Case 1", listed first.
+    expect(p.loadCases).toEqual([
+      { id: 'C1', name: 'Case 1', type: 'other' },
+      { id: 'DL', name: 'DL', type: 'dead' },
+      { id: 'Live', name: 'Live', type: 'live' },
+      { id: 'EQ-X', name: 'EQ-X', type: 'seismic' },
+      { id: 'Crane', name: 'Crane', type: 'other' },
+      { id: 'wind', name: 'wind', type: 'wind' },
+    ]);
+    expect(p.loads.map((l) => l.case)).toEqual(['DL', 'Live', 'C1', 'EQ-X', 'Crane', 'DL', 'wind']);
+    expect(ok(importTables(BEAM)).loadCases).toEqual([{ id: 'C1', name: 'Case 1', type: 'other' }]);
+  });
+
+  it('reads a cases table and a combinations table', () => {
+    const p = ok(
+      importTables({
+        ...BEAM,
+        cases: 'id,name,type\nG,Permanent,dead\nQ,Imposed,\nW,Wind,WIND',
+        nodalLoads: 'node,fy,case\n2,-1,G\n2,-1,imposed\n2,0.5,',
+        combinations:
+          'name,kind,G,Imposed,W\n1.5 (G + Q),strength,1.5,1.5,\nG + Q,SLS,1,1,\nUplift,,0.9,,-1.5\n',
+      }),
+    );
+    expect(p.loadCases).toEqual([
+      { id: 'G', name: 'Permanent', type: 'dead' },
+      { id: 'Q', name: 'Imposed', type: 'live' },
+      { id: 'W', name: 'Wind', type: 'wind' },
+    ]);
+    // A blank case goes to the first case of the table.
+    expect(p.loads.map((l) => l.case)).toEqual(['G', 'Q', 'G']);
+    expect(p.combinations).toEqual([
+      { id: 'U1', name: '1.5 (G + Q)', kind: 'strength', factors: { G: 1.5, Q: 1.5 } },
+      { id: 'S1', name: 'G + Q', kind: 'service', factors: { G: 1, Q: 1 } },
+      { id: 'U2', name: 'Uplift', kind: 'strength', factors: { G: 0.9, W: -1.5 } },
+    ]);
+    const withIds = ok(
+      importTables({ ...BEAM, cases: 'id\nU1', combinations: 'id,U1\nU1,2\nU1,3' }),
+    );
+    expect(withIds.combinations?.map((c) => c.id)).toEqual(["U1'", "U1''"]);
+  });
+
+  it('reports bad cases and combinations with line numbers', () => {
+    const result = importTables({
+      ...BEAM,
+      cases: 'id,name,type\nG,,dead\nG,,live\n,,\nX,,snow',
+      nodalLoads: 'node,fy,case\n2,-1,Z',
+      memberLoads: 'member,type,direction,w1,case\nM1,udl,GY,-1,Z',
+      combinations: 'name,kind,G,Nope\n,strength,1\nA,fatigue,1\nB,strength,abc',
+    });
+    const text = errorsOf(result);
+    for (const expected of [
+      'load cases line 3: Load case "G" is listed twice.',
+      'load cases line 4: Missing case id.',
+      'load cases line 5: Load case type "snow" is not understood',
+      'nodal loads line 2: Load case "Z" is not in the load cases table.',
+      'member loads line 2: Load case "Z" is not in the load cases table.',
+      'combinations line 1: Column "Nope" is not a load case.',
+      'combinations line 2: Missing combination name.',
+      'combinations line 3: Kind "fatigue" is not understood',
+      'combinations line 4: Combination "B" has a factor that is not a number.',
+    ]) {
+      expect(text).toContain(expected);
+    }
+    expect(errorsOf(importTables({ ...BEAM, combinations: 'G,Q\n1,2' }))).toContain(
+      'combinations line 1: The combinations table needs a "name" column.',
+    );
+  });
+
+  it('reads [cases] and [combinations] in a bundle', () => {
+    const p = ok(
+      importBundle(
+        '[nodes]\n1,0,0\n2,4,0\n[members]\n1,1,2\n[supports]\n1,fixed\n[load cases]\nid,type\nDL,dead\n' +
+          '[nodal loads]\nnode,fy,case\n2,-1,DL\n[combinations]\nname,DL\n1.5 DL,1.5',
+      ),
+    );
+    expect(p.loadCases).toEqual([{ id: 'DL', name: 'DL', type: 'dead' }]);
+    expect(p.combinations).toHaveLength(1);
+  });
+});

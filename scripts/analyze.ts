@@ -14,8 +14,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ImportFormat, ModelImportOptions, PlaneOption } from '../src/import';
-import { importModelText, issueText, resultsJson } from '../src/import';
-import { analyzeProject3D } from '../src/model3d/analysis';
+import { findResultSet, importModelText, issueText, projectResultsJson } from '../src/import';
+import { analyzeProjectCases } from '../src/model3d/analysis';
 import { serializeProject3D } from '../src/io/projectFile3d';
 
 export const USAGE = `Usage: analyze <model file | -> [options]
@@ -27,7 +27,9 @@ Options:
   --format json|csv|std   format of the input (default: from the extension / content)
   --length m|mm           CSV: length unit (default m, or the bundle's [settings])
   --force kN|N            CSV: force unit (default kN, or the bundle's [settings])
-  --load-case N           STAAD: primary load case to analyse (default: the first)
+  --set NAME              print only one set: a load case or combination (key such as
+                          case:DL / combo:U1, id or name) or "envelope"; default: every
+                          case and combination, and the envelope
   --plane auto|XY|none    plane-frame mode (CSV / STAAD; default auto / from the file)
   --name NAME             model name
   --stations              include internal forces along every member
@@ -49,7 +51,7 @@ const VALUE_OPTIONS = new Set([
   '--format',
   '--length',
   '--force',
-  '--load-case',
+  '--set',
   '--plane',
   '--name',
   '-o',
@@ -105,14 +107,6 @@ export function run(args: string[], io: CliIo): number {
     if (length) options.units.length = length as 'm' | 'mm';
     if (force) options.units.force = force as 'kN' | 'N';
   }
-  if (values['--load-case'] !== undefined) {
-    const n = Number(values['--load-case']);
-    if (!Number.isInteger(n)) {
-      io.stderr('--load-case must be a whole number.\n');
-      return 1;
-    }
-    options.loadCase = n;
-  }
   const plane = values['--plane'];
   if (plane !== undefined) {
     if (!['auto', 'XY', 'none'].includes(plane)) {
@@ -149,9 +143,15 @@ export function run(args: string[], io: CliIo): number {
   } else {
     let results;
     try {
-      results = resultsJson(project, analyzeProject3D(project), {
-        stations: flags.has('--stations'),
-      });
+      const all = analyzeProjectCases(project);
+      const set = values['--set'];
+      if (set !== undefined && !findResultSet(project, set)) {
+        io.stderr(
+          `error: no load case or combination is called "${set}". Sets: ${all.sets.map((s) => s.key).join(', ')}, envelope\n`,
+        );
+        return 1;
+      }
+      results = projectResultsJson(project, all, { stations: flags.has('--stations'), set });
     } catch (e) {
       io.stderr(
         `error: the model cannot be analysed: ${e instanceof Error ? e.message : String(e)}\n`,

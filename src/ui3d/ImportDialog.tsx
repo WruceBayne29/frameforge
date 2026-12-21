@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   PlaneOption,
-  StaadLoadCase,
   ForceUnit,
   ImportResult,
   LengthUnit,
@@ -25,10 +24,14 @@ export const EXAMPLE_TABLES: Required<TableTexts> = {
   nodes: 'id,x,y,z\n1,0,0,0\n2,0,4,0\n3,6,4,0\n4,6,0,0',
   members: 'id,i,j,section,type\nC1,1,2,ISMB 300,beam\nB1,2,3,ISMB 400,beam\nC2,3,4,ISMB 300,beam',
   supports: 'node,type\n1,fixed\n4,fixed',
-  nodalLoads: 'node,fx,fy\n2,10,0',
-  memberLoads: 'member,type,direction,w1\nB1,udl,GY,-20',
+  nodalLoads: 'node,fx,fy,case\n2,10,0,WL',
+  memberLoads: 'member,type,direction,w1,case\nB1,udl,GY,-12,DL\nB1,udl,GY,-8,LL',
   sections: 'name,A_cm2,Iz_cm4,Iy_cm4,J_cm4',
   materials: 'name,E_GPa,nu,density',
+  cases: 'id,name,type\nDL,Dead,dead\nLL,Live,live\nWL,Wind,wind',
+  combinations:
+    'name,kind,DL,LL,WL\n1.5 (DL + LL),strength,1.5,1.5,\n1.2 (DL + LL + WL),strength,1.2,1.2,1.2\n' +
+    '1.5 (DL + WL),strength,1.5,,1.5\n0.9 DL + 1.5 WL,strength,0.9,,1.5\nDL + LL,service,1,1,',
 };
 
 const EMPTY_TABLES: TableTexts = {};
@@ -69,7 +72,6 @@ export function ImportDialog({
   const [length, setLength] = useState<LengthUnit | 'file'>(initial ? 'file' : 'm');
   const [force, setForce] = useState<ForceUnit | 'file'>(initial ? 'file' : 'kN');
   const [plane, setPlane] = useState<PlaneChoice>('auto');
-  const [loadCase, setLoadCase] = useState<number | undefined>(undefined);
   const [name, setName] = useState('');
   const tableFile = useRef<HTMLInputElement>(null);
   const modelFile = useRef<HTMLInputElement>(null);
@@ -102,11 +104,9 @@ export function ImportDialog({
       ...options,
       filename: source.filename,
       units,
-      loadCase,
     });
-  }, [mode, tables, source, length, force, plane, loadCase, name]);
+  }, [mode, tables, source, length, force, plane, name]);
 
-  const cases: StaadLoadCase[] = (result as StaadImportResult | null)?.loadCases ?? [];
   const project = result?.project ?? null;
   const counts = project
     ? [
@@ -133,7 +133,6 @@ export function ImportDialog({
 
   const loadModelFile = async (file: File) => {
     setSource({ text: await readFile(file), filename: file.name });
-    setLoadCase(undefined);
   };
 
   return (
@@ -312,23 +311,6 @@ export function ImportDialog({
               <option value="off">3D</option>
             </select>
           </label>
-          {cases.length > 1 && (
-            <label>
-              Load case
-              <select
-                aria-label="Load case"
-                value={loadCase ?? cases[0].number}
-                onChange={(e) => setLoadCase(Number(e.target.value))}
-              >
-                {cases.map((c) => (
-                  <option key={c.number} value={c.number}>
-                    {c.number}
-                    {c.title ? ` — ${c.title}` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <label className="grow">
             Name
             <input
@@ -352,6 +334,9 @@ export function ImportDialog({
           {project && (
             <div className="import-summary">
               <strong>Ready:</strong> {counts.map(([n, noun]) => `${n} ${noun}`).join(' · ')}
+              {` · ${(project.loadCases ?? []).length} load case${(project.loadCases ?? []).length === 1 ? '' : 's'}`}
+              {(project.combinations ?? []).length > 0 &&
+                ` · ${(project.combinations ?? []).length} combinations`}
               {project.plane === 'XY' ? ' · plane frame' : ' · 3D'}
               {project.selfWeight ? ' · self-weight' : ''}
               {result?.planeSuggested && project.plane !== 'XY' && (

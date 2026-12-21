@@ -7,6 +7,7 @@ import type {
   ImportResult,
   ModelImportOptions,
   ResultsJson,
+  ResultsOptions,
   StaadImportOptions,
   TableImportOptions,
   TableTexts,
@@ -63,8 +64,12 @@ export interface FrameForgeApi {
   importStd(text: string, options?: StaadImportOptions): ImportReport;
   /** Imports a model text in any supported format (detected). */
   importText(text: string, options?: ModelImportOptions): ImportReport;
-  /** Analyses the current model; throws when it cannot be analysed. */
-  analyze(options?: { stations?: boolean }): ResultsJson;
+  /**
+   * Analyses the current model: every load case, combination and the envelope, or only the
+   * set named by `options.set` (`case:DL`, `combo:U1`, an id or name, or `envelope`). Throws
+   * when the model cannot be analysed or the set does not exist.
+   */
+  analyze(options?: ResultsOptions): ResultsJson;
   /** A copy of the current model in the saved-file format. */
   getModel(): Project3D;
 }
@@ -131,7 +136,8 @@ export function createApi(host: ApiHost): FrameForgeApi {
       return finish(host, importModelText(text, options));
     },
     analyze(options) {
-      return analyzeToJson(host.getProject(), { stations: options?.stations === true });
+      const set = typeof options?.set === 'string' ? options.set : undefined;
+      return analyzeToJson(host.getProject(), { stations: options?.stations === true, set });
     },
     getModel() {
       return JSON.parse(serializeProject3D(host.getProject())) as Project3D;

@@ -31,16 +31,24 @@ describe('scripts/analyze.ts', () => {
     expect(json.format).toBe('frameforge-results');
     expect(json.import.format).toBe('std');
     expect(json.import.warnings.length).toBeGreaterThan(0);
-    expect(stderr).toMatch(/^warning: .*Load combinations/m);
-    expect(json.reactions['1'].fy + json.reactions['4'].fy).toBeCloseTo(120, 8);
-    expect(json.members['2'].stations).toBeUndefined();
+    expect(stderr).toMatch(/^warning: .*Design commands/m);
+    // Every case and combination, and the envelope.
+    expect(Object.keys(json.results)).toEqual(['case:LC1', 'case:LC2', 'combo:LC3']);
+    const dl = json.results['case:LC1'];
+    expect(dl.reactions['1'].fy + dl.reactions['4'].fy).toBeCloseTo(120, 8);
+    expect(dl.members['2'].stations).toBeUndefined();
+    expect(json.envelope.sets).toEqual(['combo:LC3']);
   });
 
-  it('passes options: load case, units, plane, name, stations, compact, output file', () => {
-    const wind = JSON.parse(
-      cli([sample('portal-frame.std'), '--load-case', '2', '--compact']).stdout,
-    );
+  it('passes options: result set, units, plane, name, stations, compact, output file', () => {
+    const wind = JSON.parse(cli([sample('portal-frame.std'), '--set', 'LC2', '--compact']).stdout);
+    expect(wind.set).toEqual({ key: 'case:LC2', name: 'WIND ONLY', kind: 'case' });
     expect(wind.appliedLoad[0]).toBeCloseTo(25, 12);
+    const env = JSON.parse(cli([sample('portal-frame.std'), '--set', 'envelope']).stdout);
+    expect(env.envelope.members['2'].max.Mz.set).toBe('combo:LC3');
+    const missing = cli([sample('portal-frame.std'), '--set', 'LC9']);
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toMatch(/no load case or combination is called "LC9".*envelope/);
     const csv =
       '[nodes]\n1,0,0\n2,4000,0\n[members]\n1,1,2,ISMB 300\n[supports]\n1,fixed\n[nodal loads]\nnode,fy\n2,-10000';
     const r = cli(
@@ -64,8 +72,8 @@ describe('scripts/analyze.ts', () => {
     expect(r.stdout).toBe('');
     const json = JSON.parse(r.written['out.json']);
     expect(json.model).toMatchObject({ name: 'Stdin beam', plane: false });
-    expect(json.reactions['1'].fy).toBeCloseTo(10, 9);
-    expect(json.members['1'].stations.length).toBeGreaterThan(2);
+    expect(json.results['case:C1'].reactions['1'].fy).toBeCloseTo(10, 9);
+    expect(json.results['case:C1'].members['1'].stations.length).toBeGreaterThan(2);
     const forced = cli(
       ['-', '--format', 'json'],
       '{"nodes": [{"id": "a", "x": 0, "y": 0}, {"id": "b", "x": 1, "y": 0}], "members": [{"id": "m", "i": "a", "j": "b", "section": "ISMB 200"}], "supports": [{"node": "a", "restraints": "fixed"}]}',
@@ -105,12 +113,11 @@ describe('scripts/analyze.ts', () => {
     expect(cli([]).code).toBe(1);
     expect(cli(['a', 'b']).code).toBe(1);
     expect(cli(['--bogus']).stderr).toMatch(/Unknown option --bogus/);
-    expect(cli(['x.std', '--load-case']).stderr).toMatch(/--load-case needs a value/);
+    expect(cli(['x.std', '--set']).stderr).toMatch(/--set needs a value/);
     for (const args of [
       ['--format', 'xml'],
       ['--length', 'ft'],
       ['--force', 'kip'],
-      ['--load-case', 'two'],
       ['--plane', 'XZ'],
     ]) {
       expect(cli(['x', ...args]).code, args.join(' ')).toBe(1);
@@ -132,7 +139,7 @@ describe('scripts/analyze.ts', () => {
         encoding: 'utf8',
       },
     );
-    expect(JSON.parse(stdout).reactions.A.fy).toBeCloseTo(15, 9);
+    expect(JSON.parse(stdout).results['case:C1'].reactions.A.fy).toBeCloseTo(15, 9);
     const failed = spawnSync('npx', ['tsx', 'scripts/analyze.ts', '-'], {
       cwd: root,
       input: 'nonsense',

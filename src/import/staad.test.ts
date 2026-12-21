@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getSection } from '../design-codes';
-import { analyzeProject3D } from '../model3d/analysis';
+import { analyzeProject3D, analyzeProjectCases } from '../model3d/analysis';
 import { issueText } from './common';
 import type { StaadImportOptions } from './staad';
 import { importStaad, looksLikeStaad } from './staad';
@@ -260,12 +260,21 @@ MEMBER LOAD
     expect(mapped.loads[2]).toMatchObject({ direction: 'globalY', P: 0 });
   });
 
-  it('agrees with the same portal frame entered as tables', () => {
+  it('keeps every load case and combination, and agrees with the same frame as tables', () => {
     const { project, result, warnings } = ok(sample('portal-frame.std'));
-    expect(result.loadCases.map((c) => c.number)).toEqual([1, 2]);
-    expect(result.loadCases[0].title).toBe('DEAD + LIVE');
-    expect(result.loadCase).toBe(1);
-    expect(warnings.some((w) => /Load combinations/.test(w))).toBe(true);
+    expect(result.loadCases).toEqual([
+      { number: 1, title: 'DEAD + LIVE', type: 'dead' },
+      { number: 2, title: 'WIND ONLY', type: 'wind' },
+    ]);
+    expect(result.combinations).toBe(1);
+    expect(project.loadCases).toEqual([
+      { id: 'LC1', name: 'DEAD + LIVE', type: 'dead' },
+      { id: 'LC2', name: 'WIND ONLY', type: 'wind' },
+    ]);
+    expect(project.combinations).toEqual([
+      { id: 'LC3', name: 'DL + WL', kind: 'strength', factors: { LC1: 1.5, LC2: 1.5 } },
+    ]);
+    expect(project.loads.map((l) => l.case)).toEqual(['LC1', 'LC2', 'LC1']);
     expect(warnings.some((w) => /Design commands/.test(w))).toBe(true);
     expect(project.materials).toEqual([{ name: 'Steel', E: 205, nu: 0.3, density: 76.8195 }]);
     const tables = importTables({
@@ -273,19 +282,84 @@ MEMBER LOAD
       members: '1,1,2,ISMB300,,Steel\n2,2,3,ISMB400,,Steel\n3,3,4,ISMB300,,Steel',
       materials: 'name,E_GPa,nu,density\nSteel,205,0.3,76.8195',
       supports: '1,fixed\n4,fixed',
-      nodalLoads: 'node,fx\n2,10',
-      memberLoads: 'member,type,direction,w1\n2,udl,GY,-20',
+      nodalLoads: 'node,fx,case\n2,10,DL\n2,25,WL',
+      memberLoads: 'member,type,direction,w1,case\n2,udl,GY,-20,DL',
+      cases: 'id,name,type\nDL,Dead,dead\nWL,Wind,wind',
+      combinations: 'name,DL,WL\nDL + WL,1.5,1.5',
     }).project!;
-    const a = analyzeProject3D(project);
-    const b = analyzeProject3D(tables);
-    expect(a.displacements['3'].ux).toBeCloseTo(b.displacements['3'].ux, 12);
-    expect(a.reactions['4'].mz).toBeCloseTo(b.reactions['4'].mz, 9);
-    expect(a.reactions['1'].fy + a.reactions['4'].fy).toBeCloseTo(120, 8);
-    // The second load case on request.
-    const wind = ok(sample('portal-frame.std'), { loadCase: 2 }).project;
-    expect(wind.loads).toEqual([
-      { id: 'L1', kind: 'nodal', nodes: ['2'], fx: 25, fy: 0, fz: 0, mx: 0, my: 0, mz: 0 },
+    const a = analyzeProjectCases(project);
+    const b = analyzeProjectCases(tables);
+    for (const [ka, kb] of [
+      ['case:LC1', 'case:DL'],
+      ['case:LC2', 'case:WL'],
+      ['combo:LC3', 'combo:U1'],
+    ]) {
+      expect(a.results[ka].displacements['3'].ux).toBeCloseTo(
+        b.results[kb].displacements['3'].ux,
+        12,
+      );
+      expect(a.results[ka].reactions['4'].mz).toBeCloseTo(b.results[kb].reactions['4'].mz, 9);
+    }
+    const dl = a.results['case:LC1'];
+    expect(dl.reactions['1'].fy + dl.reactions['4'].fy).toBeCloseTo(120, 8);
+    expect(a.results['case:LC2'].appliedLoad[0]).toBeCloseTo(25, 12);
+  });
+
+  it('reads load types, untitled cases, combinations and self-weight per case', () => {
+    const { project, warnings } = ok(
+      beam('MEMBER LOAD\n1 UNI GY -2', 'DENSITY 78.5 ALL').replace(
+        'LOAD 1\n',
+        'LOAD 1 LOADTYPE Dead REDUCIBLE TITLE SW\nSELFWEIGHT Y -1\nLOAD 2 LOADTYPE Roof Live\nMEMBER LOAD\n1 UNI GY -1\n' +
+          'LOAD 3 LOADTYPE Seismic-H TITLE EQ\nSELFWEIGHT Y -1\nJOINT LOAD\n2 FX 1\nLOAD 4 SNOW ON ROOF\nJOINT LOAD\n2 FY -1\n' +
+          'LOAD 4\nJOINT LOAD\n2 FY -1\nLOAD COMBINATION 10 SERVICE\n1 1.0 2 1.0 -\n 3 0.8\nLOAD COMB 11\n1 1.5 2 1.5 99 1.0\n' +
+          'LOAD COMB 12 SRSS\n1 1.0\nLOAD COMB 13\n99 1\nLOAD COMB 2\n1 1\nLOAD COMB 10\n1 1\nREPEAT LOAD\n1 1.0\nLOAD 5\n',
+      ),
+    );
+    expect(project.loadCases).toEqual([
+      { id: 'LC1', name: 'SW', type: 'dead' },
+      { id: 'LC2', name: 'Load 2', type: 'live' },
+      { id: 'LC3', name: 'EQ', type: 'seismic' },
+      { id: 'LC4', name: 'SNOW ON ROOF', type: 'other' },
+      { id: 'LC5', name: 'Load 5', type: 'other' },
     ]);
+    expect(project.selfWeight).toBe(true);
+    expect(project.selfWeightCase).toBe('LC1');
+    // The second plain SELFWEIGHT (case 3) becomes line loads in its own case.
+    expect(project.loads.filter((l) => l.case === 'LC3' && l.kind === 'distributed')).toHaveLength(
+      1,
+    );
+    expect(project.loads.filter((l) => l.case === 'LC4')).toHaveLength(2);
+    expect(project.loads.filter((l) => l.case === 'LC5')).toHaveLength(1);
+    expect(project.combinations).toEqual([
+      { id: 'LC10', name: 'SERVICE', kind: 'service', factors: { LC1: 1, LC2: 1, LC3: 0.8 } },
+      { id: 'LC11', name: 'Combination 11', kind: 'strength', factors: { LC1: 1.5, LC2: 1.5 } },
+    ]);
+    for (const expected of [
+      'LOAD 4 appears twice; its loads are merged.',
+      'SRSS / ABS combination 12 is not supported',
+      'Combination 11 refers to load 99, which is not a primary load case',
+      'Combination 13 has no terms and is ignored.',
+      'LOAD COMBINATION 2 reuses a load number',
+      'LOAD COMBINATION 10 reuses a load number',
+      'REPEAT LOAD is not supported',
+    ]) {
+      expect(
+        warnings.some((w) => w.includes(expected)),
+        expected,
+      ).toBe(true);
+    }
+    expect(errorsOf(beam('LOAD COMB 3\n1 1.5 2', ''))).toContain(
+      'A load combination line needs pairs',
+    );
+    expect(errorsOf(beam('LOAD COMB X\n1 1.5', ''))).toContain(
+      'LOAD COMBINATION needs a load number.',
+    );
+  });
+
+  it('puts loads of a file without LOAD cases in "Case 1"', () => {
+    const { project, warnings } = ok(beam('', '').replace('LOAD 1\n', 'SELFWEIGHT Y -1\n'));
+    expect(project.loadCases).toEqual([{ id: 'C1', name: 'Case 1', type: 'other' }]);
+    expect(warnings.some((w) => /SELFWEIGHT outside a LOAD case/.test(w))).toBe(true);
   });
 });
 
@@ -542,15 +616,14 @@ FINISH
       'Member load type UMOM is not supported',
       'Load offsets (d3) are ignored.',
       'Load offsets are ignored.',
-      'Load combinations are not imported',
-      'The file has 2 load cases; load case 1 was imported.',
+      '"ELEMENT LOAD" is not supported and is ignored.',
     ]) {
       expect(
         warnings.some((w) => w.includes(expected)),
         expected,
       ).toBe(true);
     }
-    // Warnings of load case 2 are not reported when case 1 is imported.
+    // Every load case is read; a warning is given once.
     expect(warnings.filter((w) => w.includes('FLOOR LOAD'))).toHaveLength(1);
   });
 
@@ -686,9 +759,6 @@ SET Z UP
     expect(outside.errors).toEqual([]);
     expect(outside.warnings.map(issueText)).toContain(
       'line 7: "MEMBER LOAD" outside a LOAD case is ignored.',
-    );
-    expect(errorsOf(beam('JOINT LOAD\n2 FY -1'), { loadCase: 7 })).toContain(
-      'Load case 7 is not in the file.',
     );
     expect(
       errorsOf(
