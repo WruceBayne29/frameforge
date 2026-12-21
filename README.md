@@ -72,9 +72,10 @@ shell and elasticity benchmarks.
 - Primary load cases (dead, live, wind, seismic, other); every load and the self-weight belong
   to one, and loads can be shown or hidden by case
 - Combinations as factors on cases (linear superposition), written by hand or generated from
-  the case types: 1.5 (DL + LL); 1.2 (DL + LL ± WL), 1.5 (DL ± WL), 0.9 DL ± 1.5 WL and the
-  same with EL (IS 800:2007 Table 4, IS 875-5 cl. 6.3, IS 1893-1 cl. 6.3.2.2); DL + LL,
-  DL + 0.8 LL ± 0.8 WL/EL, DL ± WL/EL at service
+  the case types by IS 800:2007 Table 4 (cl. 5.3.3): 1.5 (DL + LL); 1.2 (DL + LL) ± 0.6 WL;
+  1.2 (DL + LL ± WL); 1.5 (DL ± WL); 0.9 DL ± 1.5 WL (footnote 2), and the same with EL; at
+  service DL + LL, DL + 0.8 LL ± 0.8 WL/EL, DL ± WL/EL. With several live cases each takes
+  the lead in turn, the others at the accompanying factor (1.05, or 0.53 with 1.2 WL/EL)
 - The stiffness is factorised once and each case is one more solve; combinations cost no
   further solve
 - Show one case, one combination or the envelope (max / min of every member force along the
@@ -490,7 +491,7 @@ It is a learning tool. Do not use it as the sole basis for a real design.
 - [x] 3D space frames, space trusses, plates and solids
 - [x] One 3D app with a plane-frame mode; biaxial IS 800 checks, 3D modal analysis, influence
       lines and PDF report
-- [x] Load cases and combinations with IS 875 / IS 800 load factors, envelopes
+- [x] Load cases and combinations with IS 800 Table 4 load factors, envelopes
 - [ ] Angle and hollow sections; built-up members
 - [ ] Settlements and spring supports in the editor (the solver supports them)
 - [ ] Second-order (P-Δ) analysis and linear buckling

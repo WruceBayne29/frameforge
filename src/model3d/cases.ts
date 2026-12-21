@@ -6,19 +6,29 @@
  * every load and the self-weight in it, and no combinations. Combinations are linear:
  * Σ factor × case.
  *
- * `generateCombinations` writes the usual limit-state combinations from the case types:
+ * `generateCombinations` writes the limit-state combinations of IS 800:2007 Table 4
+ * (cl. 5.3.3, partial safety factors for loads γf) from the case types:
  *
- *  - Strength (IS 800:2007 Table 4, with the combinations of IS 875 (Part 5):1987 cl. 6.3;
- *    the earthquake forms are those of IS 1893 (Part 1):2016 cl. 6.3.2.2):
- *      1.5 (DL + LL)
- *      1.2 (DL + LL ± WL)    1.5 (DL ± WL)    0.9 DL ± 1.5 WL
- *      1.2 (DL + LL ± EL)    1.5 (DL ± EL)    0.9 DL ± 1.5 EL
- *  - Serviceability (IS 800:2007 Table 4):
+ *  - Strength:
+ *      1.5 DL + 1.5 LL(leading) + 1.05 LL(accompanying)
+ *      1.2 DL + 1.2 LL(leading) + 1.05 LL(accompanying) ± 0.6 WL
+ *      1.2 DL + 1.2 LL(leading) + 0.53 LL(accompanying) ± 1.2 WL
+ *      1.5 DL ± 1.5 WL        0.9 DL ± 1.5 WL (Table 4 footnote 2: dead load relieving)
+ *    and the same with EL in place of WL. The earthquake forms 1.2 (DL + LL ± EL),
+ *    1.5 (DL ± EL) and 0.9 DL ± 1.5 EL are also those of IS 1893 (Part 1):2016 cl. 6.3.2.2.
+ *  - Serviceability:
  *      DL + LL    DL + 0.8 LL ± 0.8 WL/EL    DL ± WL/EL
  *
- * All dead cases act together as DL and all live cases as LL; each wind or seismic case is a
- * separate lateral action, taken with both signs. Cases of type "other" are left out of the
- * templates (and reported in `notes`).
+ * All dead cases act together as DL. With one live case, it is LL. With several, Table 4
+ * footnote 1 makes the leading live load the one with the larger effect, which differs from
+ * member to member, so one strength combination is written per choice of leading case (the
+ * others take the accompanying factor). The serviceability factors on leading and
+ * accompanying live loads are equal, so those combinations take all live cases together.
+ * Each wind or seismic case is a separate lateral action, taken with both signs and never
+ * with another lateral case. Without a live case the rows with LL are left out (1.5 DL,
+ * 1.5 (DL ± WL) and 0.9 DL ± 1.5 WL bound them). Cases of type "other" are left out of the
+ * templates (and reported in `notes`); there are no case types for the accidental (DL + LL +
+ * AL) and erection (DL + ER) rows of Table 4.
  */
 import type {
   CombinationKind,
@@ -172,8 +182,8 @@ export interface GeneratedCombinations {
 const round = (v: number) => Math.round(v * 1e6) / 1e6;
 
 /**
- * The IS 800 / IS 875 / IS 1893 limit-state combinations for the project's cases (see the
- * module comment). Ids are U1, U2, … (strength) and S1, S2, … (serviceability).
+ * The IS 800:2007 Table 4 (cl. 5.3.3) limit-state combinations for the project's cases (see
+ * the module comment). Ids are U1, U2, … (strength) and S1, S2, … (serviceability).
  */
 export function generateCombinations(cases: LoadCase3D[]): GeneratedCombinations {
   const of = (type: LoadCaseType) => cases.filter((c) => c.type === type);
@@ -208,23 +218,48 @@ export function generateCombinations(cases: LoadCase3D[]): GeneratedCombinations
     out.push({ id, name, kind, factors });
   };
 
+  /**
+   * Each choice of leading live case: the leading case, the accompanying ones and how their
+   * term reads ("" when there are none). One entry with every live case when there is one.
+   */
+  const leading = live.map((lead) => {
+    const rest = live.filter((c) => c !== lead);
+    const names = rest.map((c) => c.name).join(' + ');
+    return { lead: [lead], rest, acc: rest.length > 1 ? `(${names})` : names };
+  });
+  const withAcc = (name: string, factor: number, acc: string) =>
+    acc ? `${name} + ${factor} ${acc}` : name;
+
   // Strength.
-  if (live.length > 0)
-    add('strength', `1.5 (${D} + ${L})`, [
-      [dead, 1.5],
-      [live, 1.5],
-    ]);
-  else add('strength', `1.5 ${D}`, [[dead, 1.5]]);
+  if (live.length > 0) {
+    for (const { lead, rest, acc } of leading)
+      add('strength', withAcc(`1.5 (${D} + ${lead[0].name})`, 1.05, acc), [
+        [dead, 1.5],
+        [lead, 1.5],
+        [rest, 1.05],
+      ]);
+  } else add('strength', `1.5 ${D}`, [[dead, 1.5]]);
   for (const x of lateral) {
     for (const sign of [1, -1]) {
       const s = sign > 0 ? '+' : '−';
-      if (live.length > 0) {
-        add('strength', `1.2 (${D} + ${L} ${s} ${x.name})`, [
+      for (const { lead, rest, acc } of leading)
+        add(
+          'strength',
+          `${withAcc(`1.2 (${D} + ${lead[0].name})`, 1.05, acc)} ${s} 0.6 ${x.name}`,
+          [
+            [dead, 1.2],
+            [lead, 1.2],
+            [rest, 1.05],
+            [[x], 0.6 * sign],
+          ],
+        );
+      for (const { lead, rest, acc } of leading)
+        add('strength', withAcc(`1.2 (${D} + ${lead[0].name} ${s} ${x.name})`, 0.53, acc), [
           [dead, 1.2],
-          [live, 1.2],
+          [lead, 1.2],
+          [rest, 0.53],
           [[x], 1.2 * sign],
         ]);
-      }
       add('strength', `1.5 (${D} ${s} ${x.name})`, [
         [dead, 1.5],
         [[x], 1.5 * sign],
@@ -380,7 +415,7 @@ export function deleteCombination(project: Project3D, id: string): Project3D {
   return next;
 }
 
-/** Replaces the combinations with the generated IS 800 / IS 875 set. */
+/** Replaces the combinations with the generated IS 800:2007 Table 4 set. */
 export function applyCombinationTemplate(project: Project3D): {
   project: Project3D;
   notes: string[];

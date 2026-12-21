@@ -56,13 +56,15 @@ export interface Builder3D {
     direction?: 'normal' | 'globalX' | 'globalY' | 'globalZ',
   ) => void;
   custom: (section: CustomSection3D) => void;
+  /** Gives members another section (e.g. heavier beams in one direction of a frame). */
+  section: (members: string | string[], section: string) => void;
   selfWeight: (on?: boolean) => void;
   /**
    * Declares a load case and makes it the current one: later loads go into it. Without
    * cases an example has one, "Case 1".
    */
   loadCase: (id: string, name: string, type: LoadCaseType) => void;
-  /** Writes the IS 800 / IS 875 combinations for the declared cases. */
+  /** Writes the IS 800:2007 Table 4 combinations for the declared cases. */
   combinations: () => void;
   frame: (options: GridFrameOptions) => GridFrame;
   mesh: (options: PlateMeshOptions) => PlateMesh;
@@ -144,6 +146,10 @@ export function buildProject3D(
       load({ kind: 'face', solids, face, direction, p }),
     custom: (section) => {
       project.customSections.push(section);
+    },
+    section: (members, section) => {
+      const ids = new Set(many(members));
+      project.members = project.members.map((m) => (ids.has(m.id) ? { ...m, section } : m));
     },
     selfWeight: (on = true) => {
       project.selfWeight = on;

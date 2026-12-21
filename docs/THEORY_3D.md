@@ -624,20 +624,43 @@ extremes equal the largest and smallest station values over all results.
 
 ### 11.4 Combination templates
 
-The template writes the limit-state combinations from the case types. All dead cases act
-together as DL and all live cases as LL; each wind or seismic case is a separate lateral action
-taken with both signs; cases of type "other" are left out.
+The template writes the limit-state combinations of IS 800:2007 Table 4 (cl. 5.3.3, partial
+safety factors for loads $\gamma_f$) from the case types. All dead cases act together as DL. LL
+is a live case: $L_\ell$ the leading one and $L_a$ the accompanying ones. Each wind or seismic
+case is a separate lateral action $X$, taken with both signs and never combined with another
+lateral case (WL and EL are separate families). Cases of type "other" are left out.
 
-| Limit state | Combinations | Source |
-| --- | --- | --- |
-| Strength | $1.5(DL + LL)$ | IS 800:2007 Table 4 (DL + LL) |
-| Strength | $1.2(DL + LL \pm WL)$, $1.5(DL \pm WL)$, $0.9\,DL \pm 1.5\,WL$ | IS 800:2007 Table 4 with the combinations of IS 875 (Part 5):1987 cl. 6.3; $0.9\,DL$ where dead load helps stability (Table 4 note) |
-| Strength | $1.2(DL + LL \pm EL)$, $1.5(DL \pm EL)$, $0.9\,DL \pm 1.5\,EL$ | IS 1893 (Part 1):2016 cl. 6.3.2.2 |
-| Serviceability | $DL + LL$, $DL + 0.8\,LL \pm 0.8\,WL/EL$, $DL \pm WL/EL$ | IS 800:2007 Table 4 |
+| Limit state | Table 4 row | Combination | $DL$ | $L_\ell$ | $L_a$ | $X$ |
+| --- | --- | --- | --- | --- | --- | --- |
+| Strength | DL + LL | $1.5\,DL + 1.5\,L_\ell + 1.05\,L_a$ | 1.5 | 1.5 | 1.05 | — |
+| Strength | DL + LL + WL/EL | $1.2\,DL + 1.2\,L_\ell + 1.05\,L_a \pm 0.6\,X$ | 1.2 | 1.2 | 1.05 | ±0.6 |
+| Strength | DL + LL + WL/EL | $1.2\,DL + 1.2\,L_\ell + 0.53\,L_a \pm 1.2\,X$ | 1.2 | 1.2 | 0.53 | ±1.2 |
+| Strength | DL + WL/EL | $1.5\,DL \pm 1.5\,X$ | 1.5 | — | — | ±1.5 |
+| Strength | DL + WL/EL | $0.9\,DL \pm 1.5\,X$ (footnote 2) | 0.9 | — | — | ±1.5 |
+| Serviceability | DL + LL | $DL + LL$ | 1.0 | 1.0 | 1.0 | — |
+| Serviceability | DL + LL + WL/EL | $DL + 0.8\,LL \pm 0.8\,X$ | 1.0 | 0.8 | 0.8 | ±0.8 |
+| Serviceability | DL + WL/EL | $DL \pm X$ | 1.0 | — | — | ±1.0 |
 
-The generated combinations can be edited or deleted. IS 800 Table 4 also gives factors for a
-leading and accompanying live load (1.05, and 0.6 for accompanying wind); the template uses the
-common simplified form above, and users who apply the accompanying factors edit the table.
+- **Footnote 1** of Table 4 makes the leading live load the one causing the higher load
+  effects in the member. That differs from member to member, so with $n \ge 2$ live cases each
+  strength row with LL is written $n$ times, once per leading case. The serviceability factors
+  on $L_\ell$ and $L_a$ are equal, so those rows take every live case together. With $n$ live
+  cases and $m$ lateral cases the template writes $n + 2m(2n + 2)$ strength and $1 + 4m$
+  serviceability combinations ($1 + 8m$ strength with one live case).
+- **Footnote 2:** the 0.9 factor on dead load applies where the dead load helps stability
+  against overturning or reduces the stresses caused by other loads.
+- The earthquake rows $1.2(DL + LL \pm EL)$, $1.5(DL \pm EL)$ and $0.9\,DL \pm 1.5\,EL$ are also
+  those of IS 1893 (Part 1):2016 cl. 6.3.2.2.
+- **Without a live case** the LL rows are dropped: $1.5\,DL$, $1.5(DL \pm X)$ and
+  $0.9\,DL \pm 1.5\,X$ remain. The dropped points $(1.2, \pm 0.6)$ and $(1.2, \pm 1.2)$ in the
+  $(\gamma_{DL}, \gamma_X)$ plane lie inside the rectangle $[0.9, 1.5] \times [-1.5, 1.5]$ spanned
+  by the kept ones, so for a linear analysis they never govern.
+- **Not generated:** Table 4's accidental row (DL + LL + AL: 1.0, 0.35, 0.35, AL 1.0) and
+  erection row (DL + ER: 1.2 or 0.9, 1.2) — there are no accidental or erection case types.
+  Add them by hand as combinations of "other" cases.
+
+The generated combinations can be edited or deleted, and combinations already stored in a
+file are never rewritten: only "Generate" writes the set above.
 
 ### 11.5 Design and modal mass
 

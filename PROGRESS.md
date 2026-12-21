@@ -1,9 +1,34 @@
 # Progress
 
-## Current work: load cases and combinations (branch `feat/load-cases`)
+## Current work: IS 800 Table 4 combinations and example sizes (branch `fix/is800-combinations`)
 
-Goal: several primary load cases, combinations and envelopes. Stacked on PR #3
-(`feat/model-import`, unmerged), so PR #4 targets that branch. Done:
+Goal: the two open points of PR #4. Branched from `main` (88e7f01); the PR targets `main`.
+
+- [x] **Templates follow every row of IS 800:2007 Table 4 (cl. 5.3.3)**: the missing
+  1.2 DL + 1.2 LL ± 0.6 WL/EL row; one strength combination per leading live case, the others at
+  the accompanying factor (1.05; 0.53 with 1.2 WL/EL); serviceability rows unchanged (equal
+  factors, not expanded); WL and EL never combined; no accidental / erection rows (no case
+  types). Hand-written tests for one live case + WL, two live cases + WL, DL + LL + EL, DL only
+  and no live case, the count formula, and old saved combinations loading unchanged.
+- [x] **Examples resized** (loads kept): building frame X beams ISMB 450 (max 0.82);
+  plane portal frame columns ISMB 450 (max 0.89); braced frame diagonals ISMC 200 (0.84);
+  pin-ended secondary beam ISMB 350 (0.91); 2D simple beam ISMB 450 (deflection 0.96 of
+  span/300). New test: every example passes its IS 800 check, examples with combinations at
+  ≤ 0.95.
+- [x] **Docs**: citations now "IS 800:2007 Table 4 (cl. 5.3.3)" in code, UI, README,
+  THEORY_3D §11.4, schema; DECISIONS 80–81 (72 and 79 superseded).
+- [x] **e2e** counts updated (26 combinations on the building frame, 38 with a seismic case;
+  the new 0.6 EL row checked): 179 / 179 on `npm run build && npx vite preview`.
+- [x] **Screenshots** regenerated where the building frame or the portal appears (hero still
+  and GIF, 3D building frame, modal, report).
+
+**Status:** done. 1,489 tests (43 files) pass; coverage 98.9 % statements, 95.6 % branches;
+`npm run check`, `format:check` and `coverage` pass. The PR targets `main` and must not be
+merged by an agent.
+
+## Done: load cases and combinations (branch `feat/load-cases`, PR #4 merged)
+
+Goal: several primary load cases, combinations and envelopes. Done:
 
 - [x] **Model and files**: `loadCases` (dead / live / wind / seismic / other), `load.case`,
   `combinations` (strength / service, factors per case), `selfWeightCase`, `modalMass`,
@@ -13,7 +38,7 @@ Goal: several primary load cases, combinations and envelopes. Stacked on PR #3
   combinations by superposition, envelopes. Tests: each case equals its own analysis;
   one-case models unchanged; combinations equal direct solves to 1e-10 on five examples;
   envelope equals brute force.
-- [x] **Templates** (IS 800 Table 4, IS 875-5 cl. 6.3, IS 1893-1 cl. 6.3.2.2), editable.
+- [x] **Templates** (IS 800 Table 4; corrected to every Table 4 row on `fix/is800-combinations`), editable.
 - [x] **Design** on every strength combination with the governing one per member; deflection
   check (span/300) on service combinations; 2D-equivalence design suite unchanged.
 - [x] **Modal mass** from a case / combination (default dead + 25 % live).
@@ -32,9 +57,8 @@ Goal: several primary load cases, combinations and envelopes. Stacked on PR #3
 - [x] **Docs**: README, THEORY_3D §11, IMPORT.md (v2, `--set`, CSV case tables), DECISIONS
   68–79.
 
-**Status:** done. 1,469 tests (43 files) pass; coverage 98.9 % statements, 95.6 % branches;
-`npm run check`, `format:check` and `coverage` pass. PR #4 is ready for review and must not be
-merged by an agent. Preview config `frameforge-load-cases` (port 5193) runs the worktree
+**Status:** done and merged into `main` (88e7f01). 1,469 tests (43 files) passed; coverage
+98.9 % statements, 95.6 % branches. Preview config `frameforge-load-cases` (port 5193) runs the worktree
 `.claude/worktrees/load-cases`.
 
 ## Done: bring your own model (branch `feat/model-import`, PR #3 open)

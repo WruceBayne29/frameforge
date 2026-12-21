@@ -142,7 +142,8 @@ const buildingFrame = () =>
     'Three-storey building frame',
     'A 2 × 2 bay, three-storey steel frame with box columns on fixed bases. Load cases: ' +
       'dead 12 kN/m and live 8 kN/m on every beam, wind along X and wind along Z at each ' +
-      'floor, with the IS 800 / IS 875 combinations.',
+      'floor, with the IS 800 Table 4 combinations. Beams ISMB 450 along X (6 m) and ISMB 400 ' +
+      'along Z (5 m).',
     (b) => {
       b.custom(BOX);
       const f = b.frame({
@@ -157,6 +158,8 @@ const buildingFrame = () =>
         material: STEEL,
         fixedBases: true,
       });
+      // The 6 m beams along X carry the wind moments too: one size up from the 5 m beams.
+      b.section(f.beamsX, 'ISMB 450');
       const beams = [...f.beamsX, ...f.beamsZ];
       b.loadCase('DL', 'Dead', 'dead');
       b.udl(beams, 12);
@@ -203,7 +206,7 @@ const hingedGrillage = () =>
       b.beam(front.eave2, back.eave2, 'ISMB 250');
       // Bending moments released at both ends: the secondary beam is simply supported.
       const pins = { my: true, mz: true };
-      const secondary = b.beam(front.mid, back.mid, 'ISMB 300', {
+      const secondary = b.beam(front.mid, back.mid, 'ISMB 350', {
         releaseI: pins,
         releaseJ: pins,
       });
@@ -238,10 +241,10 @@ const bracedFrame = () =>
         const upper = f.grid[level + 1];
         // One diagonal per face, alternating direction from storey to storey.
         const flip = level % 2;
-        b.truss(lower[flip][0], upper[1 - flip][0], 'ISMC 150');
-        b.truss(lower[flip][1], upper[1 - flip][1], 'ISMC 150');
-        b.truss(lower[0][flip], upper[0][1 - flip], 'ISMC 150');
-        b.truss(lower[1][flip], upper[1][1 - flip], 'ISMC 150');
+        b.truss(lower[flip][0], upper[1 - flip][0], 'ISMC 200');
+        b.truss(lower[flip][1], upper[1 - flip][1], 'ISMC 200');
+        b.truss(lower[0][flip], upper[0][1 - flip], 'ISMC 200');
+        b.truss(lower[1][flip], upper[1][1 - flip], 'ISMC 200');
       }
       b.udl([...f.beamsX, ...f.beamsZ], 15);
       for (let level = 1; level <= storeys; level++) {
@@ -451,7 +454,8 @@ export const EXAMPLES_3D: Example3D[] = [
 /**
  * The 2D portal frame with its loads split into load cases: the 30 kN/m on the beam as dead
  * 18 kN/m and live 12 kN/m, the 40 kN sway load as wind, plus the generated combinations.
- * All loads together are still the 2D example's loading.
+ * All loads together are still the 2D example's loading. The 2D example's ISMB 400 columns
+ * are one size up here (ISMB 450): under the factored combinations, ISMB 400 is over capacity.
  */
 function portalCases(project: Project3D): Project3D {
   const [udl, wind] = project.loads;
@@ -460,12 +464,16 @@ function portalCases(project: Project3D): Project3D {
     ...project,
     description:
       'A fixed-base 8 m × 5 m portal: dead 18 kN/m and live 12 kN/m on the beam and a 40 kN ' +
-      'wind load at the eaves, with the IS 800 / IS 875 combinations.',
+      'wind load at the eaves, ISMB 450 columns and beam, with the IS 800 Table 4 ' +
+      'combinations.',
     loadCases: [
       { id: 'DL', name: 'Dead', type: 'dead' },
       { id: 'LL', name: 'Live', type: 'live' },
       { id: 'WL', name: 'Wind', type: 'wind' },
     ],
+    members: project.members.map((m) =>
+      m.section === 'ISMB 400' ? { ...m, section: 'ISMB 450' } : m,
+    ),
     loads: [
       { ...udl, id: 'L1', w1: (udl.w1 * 18) / 30, case: 'DL' },
       { ...udl, id: 'L2', w1: (udl.w1 * 12) / 30, case: 'LL' },

@@ -143,51 +143,202 @@ describe('load cases', () => {
   });
 });
 
-describe('combination templates (IS 800 Table 4, IS 875-5 cl. 6.3, IS 1893-1 cl. 6.3.2.2)', () => {
-  const cases: LoadCase3D[] = [
-    { id: 'DL', name: 'DL', type: 'dead' },
-    { id: 'LL', name: 'LL', type: 'live' },
-    { id: 'WL', name: 'WL', type: 'wind' },
-    { id: 'EL', name: 'EL', type: 'seismic' },
-  ];
+describe('combination templates (IS 800:2007 Table 4, cl. 5.3.3)', () => {
+  const DL: LoadCase3D = { id: 'DL', name: 'DL', type: 'dead' };
+  const LL: LoadCase3D = { id: 'LL', name: 'LL', type: 'live' };
+  const WL: LoadCase3D = { id: 'WL', name: 'WL', type: 'wind' };
+  const EL: LoadCase3D = { id: 'EL', name: 'EL', type: 'seismic' };
+  /** id, name and factors of each generated combination, for exact comparison. */
+  const table = (list: LoadCase3D[]) =>
+    generateCombinations(list).combinations.map((c) => [c.id, c.kind, c.name, c.factors]);
 
-  it('writes the limit-state combinations', () => {
-    const { combinations, notes } = generateCombinations(cases);
-    expect(notes).toEqual([]);
-    const strength = combinations.filter((c) => c.kind === 'strength');
-    const service = combinations.filter((c) => c.kind === 'service');
-    expect(strength.map((c) => c.name)).toEqual([
-      '1.5 (DL + LL)',
-      '1.2 (DL + LL + WL)',
+  it('writes Table 4 for one live case and wind', () => {
+    expect(generateCombinations([DL, LL, WL]).notes).toEqual([]);
+    expect(table([DL, LL, WL])).toEqual([
+      ['U1', 'strength', '1.5 (DL + LL)', { DL: 1.5, LL: 1.5 }],
+      ['U2', 'strength', '1.2 (DL + LL) + 0.6 WL', { DL: 1.2, LL: 1.2, WL: 0.6 }],
+      ['U3', 'strength', '1.2 (DL + LL + WL)', { DL: 1.2, LL: 1.2, WL: 1.2 }],
+      ['U4', 'strength', '1.5 (DL + WL)', { DL: 1.5, WL: 1.5 }],
+      ['U5', 'strength', '0.9 DL + 1.5 WL', { DL: 0.9, WL: 1.5 }],
+      ['U6', 'strength', '1.2 (DL + LL) − 0.6 WL', { DL: 1.2, LL: 1.2, WL: -0.6 }],
+      ['U7', 'strength', '1.2 (DL + LL − WL)', { DL: 1.2, LL: 1.2, WL: -1.2 }],
+      ['U8', 'strength', '1.5 (DL − WL)', { DL: 1.5, WL: -1.5 }],
+      ['U9', 'strength', '0.9 DL − 1.5 WL', { DL: 0.9, WL: -1.5 }],
+      ['S1', 'service', 'DL + LL', { DL: 1, LL: 1 }],
+      ['S2', 'service', 'DL + 0.8 LL + 0.8 WL', { DL: 1, LL: 0.8, WL: 0.8 }],
+      ['S3', 'service', 'DL + WL', { DL: 1, WL: 1 }],
+      ['S4', 'service', 'DL + 0.8 LL − 0.8 WL', { DL: 1, LL: 0.8, WL: -0.8 }],
+      ['S5', 'service', 'DL − WL', { DL: 1, WL: -1 }],
+    ]);
+  });
+
+  it('takes each live case as leading in turn, the others accompanying', () => {
+    const L1: LoadCase3D = { id: 'L1', name: 'Floor', type: 'live' };
+    const L2: LoadCase3D = { id: 'L2', name: 'Roof', type: 'live' };
+    expect(table([DL, L1, L2, WL])).toEqual([
+      ['U1', 'strength', '1.5 (DL + Floor) + 1.05 Roof', { DL: 1.5, L1: 1.5, L2: 1.05 }],
+      ['U2', 'strength', '1.5 (DL + Roof) + 1.05 Floor', { DL: 1.5, L2: 1.5, L1: 1.05 }],
+      [
+        'U3',
+        'strength',
+        '1.2 (DL + Floor) + 1.05 Roof + 0.6 WL',
+        { DL: 1.2, L1: 1.2, L2: 1.05, WL: 0.6 },
+      ],
+      [
+        'U4',
+        'strength',
+        '1.2 (DL + Roof) + 1.05 Floor + 0.6 WL',
+        { DL: 1.2, L2: 1.2, L1: 1.05, WL: 0.6 },
+      ],
+      [
+        'U5',
+        'strength',
+        '1.2 (DL + Floor + WL) + 0.53 Roof',
+        { DL: 1.2, L1: 1.2, L2: 0.53, WL: 1.2 },
+      ],
+      [
+        'U6',
+        'strength',
+        '1.2 (DL + Roof + WL) + 0.53 Floor',
+        { DL: 1.2, L2: 1.2, L1: 0.53, WL: 1.2 },
+      ],
+      ['U7', 'strength', '1.5 (DL + WL)', { DL: 1.5, WL: 1.5 }],
+      ['U8', 'strength', '0.9 DL + 1.5 WL', { DL: 0.9, WL: 1.5 }],
+      [
+        'U9',
+        'strength',
+        '1.2 (DL + Floor) + 1.05 Roof − 0.6 WL',
+        { DL: 1.2, L1: 1.2, L2: 1.05, WL: -0.6 },
+      ],
+      [
+        'U10',
+        'strength',
+        '1.2 (DL + Roof) + 1.05 Floor − 0.6 WL',
+        { DL: 1.2, L2: 1.2, L1: 1.05, WL: -0.6 },
+      ],
+      [
+        'U11',
+        'strength',
+        '1.2 (DL + Floor − WL) + 0.53 Roof',
+        { DL: 1.2, L1: 1.2, L2: 0.53, WL: -1.2 },
+      ],
+      [
+        'U12',
+        'strength',
+        '1.2 (DL + Roof − WL) + 0.53 Floor',
+        { DL: 1.2, L2: 1.2, L1: 0.53, WL: -1.2 },
+      ],
+      ['U13', 'strength', '1.5 (DL − WL)', { DL: 1.5, WL: -1.5 }],
+      ['U14', 'strength', '0.9 DL − 1.5 WL', { DL: 0.9, WL: -1.5 }],
+      // Leading and accompanying live loads have equal serviceability factors.
+      ['S1', 'service', 'DL + LL', { DL: 1, L1: 1, L2: 1 }],
+      ['S2', 'service', 'DL + 0.8 LL + 0.8 WL', { DL: 1, L1: 0.8, L2: 0.8, WL: 0.8 }],
+      ['S3', 'service', 'DL + WL', { DL: 1, WL: 1 }],
+      ['S4', 'service', 'DL + 0.8 LL − 0.8 WL', { DL: 1, L1: 0.8, L2: 0.8, WL: -0.8 }],
+      ['S5', 'service', 'DL − WL', { DL: 1, WL: -1 }],
+    ]);
+  });
+
+  it('counts n live cases and m lateral cases as n + 2m(2n + 2) strength, 1 + 4m service', () => {
+    const lives = [1, 2, 3].map((k): LoadCase3D => ({ id: `L${k}`, name: `L${k}`, type: 'live' }));
+    const lateral: LoadCase3D[] = [WL, { id: 'WZ', name: 'WZ', type: 'wind' }, EL];
+    const all = generateCombinations([DL, ...lives, ...lateral]).combinations;
+    expect(all.filter((c) => c.kind === 'strength')).toHaveLength(3 + 2 * 3 * (2 * 3 + 2));
+    expect(all.filter((c) => c.kind === 'service')).toHaveLength(1 + 4 * 3);
+    // Three live cases: two accompany the leading one, named together.
+    expect(all[0]).toMatchObject({
+      name: '1.5 (DL + L1) + 1.05 (L2 + L3)',
+      factors: { DL: 1.5, L1: 1.5, L2: 1.05, L3: 1.05 },
+    });
+    // No combination mixes two lateral cases.
+    for (const c of all) {
+      expect(lateral.filter((x) => c.factors[x.id] !== undefined).length).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('writes the same rows with seismic in place of wind', () => {
+    expect(table([DL, LL, EL])).toEqual([
+      ['U1', 'strength', '1.5 (DL + LL)', { DL: 1.5, LL: 1.5 }],
+      ['U2', 'strength', '1.2 (DL + LL) + 0.6 EL', { DL: 1.2, LL: 1.2, EL: 0.6 }],
+      ['U3', 'strength', '1.2 (DL + LL + EL)', { DL: 1.2, LL: 1.2, EL: 1.2 }],
+      ['U4', 'strength', '1.5 (DL + EL)', { DL: 1.5, EL: 1.5 }],
+      ['U5', 'strength', '0.9 DL + 1.5 EL', { DL: 0.9, EL: 1.5 }],
+      ['U6', 'strength', '1.2 (DL + LL) − 0.6 EL', { DL: 1.2, LL: 1.2, EL: -0.6 }],
+      ['U7', 'strength', '1.2 (DL + LL − EL)', { DL: 1.2, LL: 1.2, EL: -1.2 }],
+      ['U8', 'strength', '1.5 (DL − EL)', { DL: 1.5, EL: -1.5 }],
+      ['U9', 'strength', '0.9 DL − 1.5 EL', { DL: 0.9, EL: -1.5 }],
+      ['S1', 'service', 'DL + LL', { DL: 1, LL: 1 }],
+      ['S2', 'service', 'DL + 0.8 LL + 0.8 EL', { DL: 1, LL: 0.8, EL: 0.8 }],
+      ['S3', 'service', 'DL + EL', { DL: 1, EL: 1 }],
+      ['S4', 'service', 'DL + 0.8 LL − 0.8 EL', { DL: 1, LL: 0.8, EL: -0.8 }],
+      ['S5', 'service', 'DL − EL', { DL: 1, EL: -1 }],
+    ]);
+  });
+
+  it('keeps wind and seismic in separate families', () => {
+    const names = generateCombinations([DL, LL, WL, EL]).combinations.map((c) => c.name);
+    expect(names).toHaveLength(17 + 9);
+    expect(names.slice(1, 9)).toEqual(
+      table([DL, LL, WL])
+        .slice(1, 9)
+        .map((r) => r[2]),
+    );
+    expect(names.slice(9, 17)).toEqual(
+      table([DL, LL, EL])
+        .slice(1, 9)
+        .map((r) => r[2]),
+    );
+  });
+
+  it('writes 1.5 DL and DL for dead load alone', () => {
+    expect(table([DL])).toEqual([
+      ['U1', 'strength', '1.5 DL', { DL: 1.5 }],
+      ['S1', 'service', 'DL', { DL: 1 }],
+    ]);
+  });
+
+  it('leaves out the live-load rows when there is no live case', () => {
+    expect(table([DL, WL]).map((r) => r[2])).toEqual([
+      '1.5 DL',
       '1.5 (DL + WL)',
       '0.9 DL + 1.5 WL',
-      '1.2 (DL + LL − WL)',
       '1.5 (DL − WL)',
       '0.9 DL − 1.5 WL',
-      '1.2 (DL + LL + EL)',
-      '1.5 (DL + EL)',
-      '0.9 DL + 1.5 EL',
-      '1.2 (DL + LL − EL)',
-      '1.5 (DL − EL)',
-      '0.9 DL − 1.5 EL',
-    ]);
-    expect(strength[0].factors).toEqual({ DL: 1.5, LL: 1.5 });
-    expect(strength[1].factors).toEqual({ DL: 1.2, LL: 1.2, WL: 1.2 });
-    expect(strength[6].factors).toEqual({ DL: 0.9, WL: -1.5 });
-    expect(service.map((c) => c.name)).toEqual([
-      'DL + LL',
-      'DL + 0.8 LL + 0.8 WL',
+      'DL',
       'DL + WL',
-      'DL + 0.8 LL − 0.8 WL',
       'DL − WL',
-      'DL + 0.8 LL + 0.8 EL',
-      'DL + EL',
-      'DL + 0.8 LL − 0.8 EL',
-      'DL − EL',
     ]);
-    expect(service[1].factors).toEqual({ DL: 1, LL: 0.8, WL: 0.8 });
-    expect(combinations.map((c) => c.id).slice(0, 3)).toEqual(['U1', 'U2', 'U3']);
-    expect(service[0].id).toBe('S1');
+  });
+
+  it('loads combinations saved from the earlier templates unchanged', () => {
+    // A file written before the 0.6 WL row existed: Generate is the only thing that changed.
+    const old = [
+      { id: 'U1', name: '1.5 (DL + LL)', kind: 'strength', factors: { DL: 1.5, LL: 1.5 } },
+      {
+        id: 'U2',
+        name: '1.2 (DL + LL + WL)',
+        kind: 'strength',
+        factors: { DL: 1.2, LL: 1.2, WL: 1.2 },
+      },
+      {
+        id: 'S1',
+        name: 'DL + 0.8 LL + 0.8 WL',
+        kind: 'service',
+        factors: { DL: 1, LL: 0.8, WL: 0.8 },
+      },
+    ];
+    const file = { ...JSON.parse(serializeProject3D(portal())), combinations: old };
+    const parsed = parseProject3D(file);
+    expect(parsed.combinations).toEqual(old);
+    expect(resultSets(parsed).map((s) => s.key)).toEqual([
+      'case:DL',
+      'case:LL',
+      'case:WL',
+      'combo:U1',
+      'combo:U2',
+      'combo:S1',
+    ]);
+    expect(analyzeProjectCases(parsed).sets.map((s) => s.key)).toContain('combo:U2');
   });
 
   it('groups several dead and live cases and handles missing ones', () => {

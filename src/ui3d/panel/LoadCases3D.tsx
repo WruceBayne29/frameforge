@@ -22,7 +22,7 @@ import { useStore3D } from '../store';
 /**
  * Load cases and combinations: add, rename, retype and delete cases, choose the case new
  * loads go to, show or hide loads by case, and write combinations by hand or from the
- * IS 800 / IS 875 templates.
+ * IS 800:2007 Table 4 templates.
  */
 export function LoadCases3D() {
   const { state, dispatch } = useStore3D();
@@ -186,7 +186,7 @@ export function LoadCases3D() {
         <button
           type="button"
           className="primary"
-          title="Replace the combinations with the IS 800 / IS 875 limit-state set for these case types (Undo restores the old ones)"
+          title="Replace the combinations with the IS 800:2007 Table 4 limit-state set for these case types (Undo restores the old ones)"
           onClick={() => {
             const applied = applyCombinationTemplate(project);
             setNotes(applied.notes);
@@ -304,10 +304,12 @@ export function LoadCases3D() {
         Combinations add the cases with their factors (linear superposition): the stiffness is
         factorised once and each case is one more solve. The IS 800 check runs on every ULS
         combination and reports the governing one; deflections are checked under the SLS
-        combinations. The template writes 1.5 (DL + LL); 1.2 (DL + LL ± WL), 1.5 (DL ± WL), 0.9 DL ±
-        1.5 WL and the same with EL (IS 800:2007 Table 4, IS 875-5 cl. 6.3, IS 1893-1 cl. 6.3.2.2);
-        and DL + LL, DL + 0.8 LL ± 0.8 WL/EL, DL ± WL/EL at service. Choose which results to show
-        with the picker above the view.
+        combinations. The template follows IS 800:2007 Table 4 (cl. 5.3.3): 1.5 (DL + LL); 1.2 (DL +
+        LL) ± 0.6 WL; 1.2 (DL + LL ± WL); 1.5 (DL ± WL); 0.9 DL ± 1.5 WL where dead load relieves
+        (footnote 2); the same with EL; and DL + LL, DL + 0.8 LL ± 0.8 WL/EL, DL ± WL/EL at service.
+        With several live cases each leads in turn and the others take the accompanying factor
+        (1.05, or 0.53 with 1.2 WL/EL). Accidental and erection combinations are not generated; add
+        them by hand. Choose which results to show with the picker above the view.
       </p>
     </div>
   );

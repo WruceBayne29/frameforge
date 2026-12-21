@@ -56,7 +56,8 @@ describe('3D PDF report', () => {
     const project = getExample3D('plane-portal-frame')!.build();
     const all = analyzeProjectCases(project);
     const design = designProject3D(project, all);
-    const shown = 'combo:U2';
+    // The combinations are numbered by the template; pick this one by name.
+    const shown = all.sets.find((x) => x.name === '1.2 (Dead + Live + Wind)')!.key;
     const doc = buildReport3D({
       project,
       result: all.results[shown],
