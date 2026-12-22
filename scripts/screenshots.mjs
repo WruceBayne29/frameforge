@@ -36,8 +36,7 @@ const pick = async (page, id) => {
 const chip = (page, label) => page.locator(`.viewbar .toggle[aria-label="${label}"]`).click();
 const diagram = (page, label) =>
   page.locator('.viewbar .segmented button', { hasText: new RegExp(`^${label}$`) }).click();
-const tab = (page, label) =>
-  page.locator('.panel .tabs .tab', { hasText: label }).first().click();
+const tab = (page, label) => page.locator('.panel .tabs .tab', { hasText: label }).first().click();
 const preset = (page, label) =>
   page.locator('.viewer-presets button', { hasText: new RegExp(`^${label}$`) }).click();
 const shot = async (page, name) => {
