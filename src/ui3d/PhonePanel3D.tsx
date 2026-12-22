@@ -1,10 +1,11 @@
 import { Drawer } from '@base-ui/react/drawer';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PANEL_TABS } from './commands';
 import { PanelTabs } from './SidePanel3D';
 import { useWorkspace } from './workspace';
 
-const SNAP_POINTS = [0.5, 0.92];
+/** Half the screen, or the full height between the toolbars and the tab bar. */
+const SNAP_POINTS = [0.5, 1];
 
 /**
  * Phone: a row of tab buttons along the bottom edge; each opens the panel as a bottom sheet
@@ -14,6 +15,9 @@ const SNAP_POINTS = [0.5, 0.92];
 export default function PhonePanel3D() {
   const ws = useWorkspace();
   const [snap, setSnap] = useState<Drawer.Root.SnapPoint | null>(SNAP_POINTS[0]);
+  const { setSheetOpen } = ws;
+  // Arriving at phone width (or a narrowed window) shows the whole model first.
+  useEffect(() => setSheetOpen(false), [setSheetOpen]);
   return (
     <>
       <aside className="panel sheet-bar" aria-label="Model data and results">

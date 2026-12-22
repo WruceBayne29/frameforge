@@ -33,10 +33,11 @@ const pick = async (page, id) => {
   await page.selectOption('.example-picker', id);
   await page.waitForTimeout(400);
 };
-const chip = (page, label) => page.locator('.viewbar .chip', { hasText: label }).click();
+const chip = (page, label) => page.locator(`.viewbar .toggle[aria-label="${label}"]`).click();
 const diagram = (page, label) =>
   page.locator('.viewbar .segmented button', { hasText: new RegExp(`^${label}$`) }).click();
-const tab = (page, label) => page.locator('.panel .tabs button', { hasText: label }).click();
+const tab = (page, label) =>
+  page.locator('.panel .tabs .tab', { hasText: label }).first().click();
 const preset = (page, label) =>
   page.locator('.viewer-presets button', { hasText: new RegExp(`^${label}$`) }).click();
 const shot = async (page, name) => {
@@ -146,13 +147,16 @@ const shot = async (page, name) => {
 {
   const page = await open('dark', { width: 390, height: 800 }, 3);
   await pick(page, 'plane-gable-frame');
+  // The side panel is a bottom sheet on a phone: open it at half height.
+  await tab(page, 'Results');
+  await page.waitForTimeout(600);
   await shot(page, 'mobile.png');
   await page.context().close();
 }
 
 // 9. 3D examples.
 {
-  const page = await open('light');
+  const page = await open('dark');
   await pick(page, 'building-frame');
   await tab(page, 'Results');
   await shot(page, '3d-building-frame.png');
@@ -177,7 +181,7 @@ const shot = async (page, name) => {
   await pick(page, 'building-frame');
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 30000 }),
-    page.locator('.file-actions button', { hasText: 'PDF report' }).click(),
+    page.locator('.file-actions button[aria-label="PDF report"]').click(),
   ]);
   const dir = mkdtempSync(join(tmpdir(), 'frameforge-pdf-'));
   const pdf = join(dir, 'report.pdf');
