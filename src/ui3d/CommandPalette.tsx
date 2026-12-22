@@ -34,7 +34,7 @@ const HEADINGS: Record<CommandGroup, string> = {
  * Ctrl/⌘ K: every command by name. It opens and closes without animation: it is used many
  * times a day, from the keyboard.
  */
-export function CommandPalette({
+export default function CommandPalette({
   open,
   onOpenChange,
   commands,

@@ -32,7 +32,7 @@ export function Tip({
       <Tooltip.Trigger render={children} />
       <Tooltip.Portal>
         <Tooltip.Positioner side={side} sideOffset={6} className="tip-positioner">
-          <Tooltip.Popup className="tip">
+          <Tooltip.Popup className="tooltip">
             <span className="tip-head">
               <span>{label}</span>
               {shortcut && <Keys keys={shortcut} />}

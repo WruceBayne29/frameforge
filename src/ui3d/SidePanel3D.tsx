@@ -1,6 +1,5 @@
-import { Drawer } from '@base-ui/react/drawer';
 import { Tabs } from '@base-ui/react/tabs';
-import { useState } from 'react';
+import { lazy, Suspense } from 'react';
 import { PANEL_TABS } from './commands';
 import type { PanelTab } from './commands';
 import { Advanced3D } from './panel/Advanced3D';
@@ -14,6 +13,9 @@ import { useMediaQuery } from './ui/media';
 import { useWorkspace } from './workspace';
 
 /** Below this width the side panel becomes a bottom sheet. */
+// The bottom sheet (Base UI Drawer) is only loaded at phone width.
+const PhonePanel = lazy(() => import('./PhonePanel3D'));
+
 export const PHONE_QUERY = '(max-width: 860px)';
 
 function TabContent({ tab }: { tab: PanelTab }) {
@@ -47,7 +49,7 @@ function TabList() {
   );
 }
 
-function PanelTabs() {
+export function PanelTabs() {
   const ws = useWorkspace();
   return (
     <Tabs.Root
@@ -65,72 +67,15 @@ function PanelTabs() {
   );
 }
 
-const SNAP_POINTS = [0.5, 0.92];
-
-/**
- * Phone: a row of tab buttons along the bottom edge; each opens the panel as a bottom sheet
- * (Base UI Drawer) that snaps to half or nearly full height. The sheet is not modal, so the
- * model stays usable above it.
- */
-function PhonePanel() {
-  const ws = useWorkspace();
-  const [snap, setSnap] = useState<Drawer.Root.SnapPoint | null>(SNAP_POINTS[0]);
-  return (
-    <>
-      <aside className="panel sheet-bar" aria-label="Model data and results">
-        <div className="tabs" role="toolbar" aria-label="Open a panel">
-          {PANEL_TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`tab${ws.sheetOpen && ws.tab === t.id ? ' active' : ''}`}
-              aria-pressed={ws.sheetOpen && ws.tab === t.id}
-              onClick={() => {
-                if (ws.sheetOpen && ws.tab === t.id) ws.setSheetOpen(false);
-                else {
-                  setSnap(SNAP_POINTS[0]);
-                  ws.showTab(t.id);
-                }
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </aside>
-      <Drawer.Root
-        open={ws.sheetOpen}
-        onOpenChange={ws.setSheetOpen}
-        modal={false}
-        disablePointerDismissal
-        snapPoints={SNAP_POINTS}
-        snapPoint={snap}
-        onSnapPointChange={setSnap}
-      >
-        <Drawer.Portal>
-          <Drawer.Viewport className="sheet-viewport">
-            <Drawer.Popup className="panel sheet" data-testid="panel-sheet">
-              <div className="sheet-handle" aria-hidden="true" />
-              <Drawer.Title className="visually-hidden">
-                {PANEL_TABS.find((t) => t.id === ws.tab)?.label}
-              </Drawer.Title>
-              <PanelTabs />
-              <Drawer.Close className="sheet-close icon-btn" aria-label="Close panel">
-                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                  <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="1.5" fill="none" />
-                </svg>
-              </Drawer.Close>
-            </Drawer.Popup>
-          </Drawer.Viewport>
-        </Drawer.Portal>
-      </Drawer.Root>
-    </>
-  );
-}
-
 export function SidePanel3D() {
   const phone = useMediaQuery(PHONE_QUERY);
-  if (phone) return <PhonePanel />;
+  if (phone) {
+    return (
+      <Suspense fallback={<aside className="panel sheet-bar" />}>
+        <PhonePanel />
+      </Suspense>
+    );
+  }
   return (
     <aside className="panel" aria-label="Model data and results">
       <PanelTabs />

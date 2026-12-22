@@ -1,10 +1,11 @@
 import { STEEL_GRADES } from '../../design-codes';
-import { checkLabel3D, utilisationColor } from '../../model3d';
+import { checkLabel3D } from '../../model3d';
 import type { MemberDesign3D, Project3D } from '../../model3d';
 import { NumberField, Row } from '../fields3d';
 import { fmt, mm } from '../format3d';
 import { isSelected } from '../state';
 import { useStore3D } from '../store';
+import { Util } from '../ui/Util';
 import { usePage } from './Pager';
 
 /** Project-level design settings: grade, lateral restraint, effective length factors. */
@@ -108,9 +109,7 @@ function Breakdown({ id, design }: { id: string; design: MemberDesign3D }) {
                   <td>{c.unit === '-' ? '' : `${fmt(c.demand)} ${c.unit}`}</td>
                   <td>{c.unit === '-' ? '≤ 1' : `${fmt(c.capacity)} ${c.unit}`}</td>
                   <td>
-                    <span className="badge" style={{ background: utilisationColor(c.ratio) }}>
-                      {c.ratio.toFixed(2)}
-                    </span>
+                    <Util value={c.ratio} />
                   </td>
                 </tr>
               ))}
@@ -134,12 +133,7 @@ function Breakdown({ id, design }: { id: string; design: MemberDesign3D }) {
                   <tr key={x.key}>
                     <td>{x.name}</td>
                     <td>
-                      <span
-                        className="badge"
-                        style={{ background: utilisationColor(x.utilisation) }}
-                      >
-                        {x.utilisation.toFixed(2)}
-                      </span>
+                      <Util value={x.utilisation} />
                     </td>
                   </tr>
                 ))}
@@ -190,7 +184,7 @@ export function Design3D() {
           <div className="stat-grid">
             <div>
               <span>Highest utilisation</span>
-              <strong style={{ color: utilisationColor(worst) }}>{worst.toFixed(2)}</strong>
+              <strong className={worst > 1 ? 'fail' : ''}>{worst.toFixed(2)}</strong>
             </div>
             <div>
               <span>Members failing</span>
@@ -261,29 +255,9 @@ export function Design3D() {
                           )}
                         </td>
                       )}
-                      <td>
-                        {d ? (
-                          <span
-                            className="badge"
-                            style={{ background: utilisationColor(d.result.utilisation) }}
-                          >
-                            {d.result.utilisation.toFixed(2)}
-                          </span>
-                        ) : (
-                          '–'
-                        )}
-                      </td>
+                      <td>{d ? <Util value={d.result.utilisation} /> : '–'}</td>
                       <td title={d?.deflection ? `under ${d.deflection.name}` : undefined}>
-                        {d?.deflection ? (
-                          <span
-                            className="badge"
-                            style={{ background: utilisationColor(d.deflection.ratio) }}
-                          >
-                            {d.deflection.ratio.toFixed(2)}
-                          </span>
-                        ) : (
-                          '–'
-                        )}
+                        {d?.deflection ? <Util value={d.deflection.ratio} /> : '–'}
                       </td>
                     </tr>
                   );

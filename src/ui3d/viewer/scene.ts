@@ -843,7 +843,10 @@ export class ViewerEngine {
         (m) => {
           if (design) {
             const d = design[m.id];
-            return d ? utilisationColor(d.result.utilisation) : palette.muted;
+            // Darker on a light background so the ochre end keeps 3:1 contrast.
+            return d
+              ? utilisationColor(d.result.utilisation, isLight(palette.background) ? 0.76 : 1)
+              : palette.muted;
           }
           return m.type === 'truss' ? palette.truss : palette.beam;
         },
@@ -1417,4 +1420,10 @@ export class ViewerEngine {
   };
 
   private readonly onContextMenu = (e: Event) => e.preventDefault();
+}
+
+/** Whether a CSS hex / rgb colour is light (for a light-theme background). */
+function isLight(color: string): boolean {
+  const c = new THREE.Color(color);
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.5;
 }

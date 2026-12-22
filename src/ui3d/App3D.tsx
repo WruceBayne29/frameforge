@@ -1,5 +1,5 @@
 import { Tooltip } from '@base-ui/react/tooltip';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { EXAMPLES_3D } from '../examples3d';
 import { LEGACY_2D_PROJECT_KEY, LEGACY_WORKSPACE_KEY, openShareHash, startUp } from '../io/migrate';
 import type { StartUp } from '../io/migrate';
@@ -10,7 +10,6 @@ import { useTheme } from './theme';
 import { notify, Toasts } from './toast';
 import { commandById, commandForKey, contourCycle } from './commands';
 import type { Command } from './commands';
-import { CommandPalette } from './CommandPalette';
 import { useCursorPoint } from './cursor';
 import { mm } from './format3d';
 import { toolHint } from './interaction';
@@ -27,6 +26,9 @@ import { ScaleControls, ViewBar3D, ViewportCaption, ViewPresets } from './ViewBa
 import { useCommands, useWorkspace, WorkspaceProvider } from './workspace';
 import './styles.css';
 import './styles3d.css';
+
+// cmdk (and the Radix dialog it brings) is loaded the first time the palette opens.
+const CommandPalette = lazy(() => import('./CommandPalette'));
 
 export const STORAGE_KEY_3D = 'frameforge-project-3d';
 
@@ -104,8 +106,8 @@ function StatusBar3D() {
   const prompt =
     toolHint(state) ??
     (isPlane(p)
-      ? 'Select: click an item; drag a node to move it'
-      : 'Select: click an item, Shift+click to add; drag to orbit, right-drag to pan');
+      ? 'Select · click an item, drag a node to move it'
+      : 'Select · click an item, Shift+click to add');
   const sets = resultSets(p);
   const shown = solution.shown;
   const shownSet = shown && sets.find((s) => s.key === shown.key);
@@ -133,7 +135,7 @@ function StatusBar3D() {
       </span>
       {r && (
         <span className="status-solve">
-          {r.dofCount} equations · max deflection {mm(r.maxDisplacement)} mm
+          {r.dofCount} equations · δmax {mm(r.maxDisplacement)} mm
         </span>
       )}
       {solution.pending && <span>Analysing…</span>}
@@ -245,7 +247,11 @@ function Workspace3D({ start }: { start: StartUp }) {
         <SidePanel3D />
       </div>
       <StatusBar3D />
-      <CommandPalette open={ws.paletteOpen} onOpenChange={ws.setPaletteOpen} commands={commands} />
+      {ws.paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette open onOpenChange={ws.setPaletteOpen} commands={commands} />
+        </Suspense>
+      )}
     </div>
   );
 }

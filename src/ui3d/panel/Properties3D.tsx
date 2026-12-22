@@ -1,12 +1,5 @@
 import { useState } from 'react';
-import {
-  isPlane,
-  memberProps3D,
-  nodesOffPlane,
-  setNodeMass,
-  setPlaneMode,
-  utilisationColor,
-} from '../../model3d';
+import { isPlane, memberProps3D, nodesOffPlane, setNodeMass, setPlaneMode } from '../../model3d';
 import { notify } from '../toast';
 import type { EndRelease, Project3D, Restraints6 } from '../../model3d';
 import {
@@ -33,6 +26,7 @@ import { countText, fmt, idList, restraintLabel } from '../format3d';
 import { applySupport, deleteSelection, presetOf } from '../state';
 import type { Selection3D, SelectionKind, SupportPreset } from '../state';
 import { useStore3D } from '../store';
+import { Util } from '../ui/Util';
 import { LoadEditor3D } from './LoadEditor3D';
 
 const NOUN: Record<SelectionKind, string> = {
@@ -256,14 +250,8 @@ function MemberProperties({ ids }: { ids: string[] }) {
       <h4>Design (IS 800)</h4>
       {one && solution.design[one.id] && (
         <p className="muted">
-          Utilisation{' '}
-          <span
-            className="badge"
-            style={{ background: utilisationColor(solution.design[one.id].result.utilisation) }}
-          >
-            {solution.design[one.id].result.utilisation.toFixed(2)}
-          </span>{' '}
-          — breakdown in the Design tab.
+          Utilisation <Util value={solution.design[one.id].result.utilisation} /> — breakdown in the
+          Design tab.
         </p>
       )}
       {(['kz', 'ky'] as const).map((axis) => {

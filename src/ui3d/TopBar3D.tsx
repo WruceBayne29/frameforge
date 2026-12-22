@@ -155,6 +155,7 @@ export function TopBar3D({ commands }: { commands: Command[] }) {
         shortcut="?"
         icon={<CircleHelp {...ICON} />}
         onClick={() => run('help.shortcuts')}
+        className="help-button"
       />
     </header>
   );
