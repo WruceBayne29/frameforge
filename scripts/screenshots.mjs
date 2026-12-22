@@ -174,7 +174,7 @@ const shot = async (page, name) => {
   await page.context().close();
 }
 
-// 10. First page of the PDF report (rendered to PNG with macOS `sips`, if available).
+// 10. First page of the PDF report (rendered to PNG with macOS `sips` or poppler's `pdftoppm`).
 {
   const page = await open('light');
   await pick(page, 'building-frame');
@@ -193,7 +193,27 @@ const shot = async (page, name) => {
     );
     console.log(`wrote ${out}/report.png`);
   } catch {
-    console.log('skipped report.png (sips not available)');
+    try {
+      execFileSync(
+        'pdftoppm',
+        [
+          '-png',
+          '-f',
+          '1',
+          '-l',
+          '1',
+          '-scale-to-y',
+          '1600',
+          '-scale-to-x',
+          '-1',
+          '-singlefile',
+        ].concat([pdf, join(out, 'report')]),
+        { stdio: 'ignore' },
+      );
+      console.log(`wrote ${out}/report.png`);
+    } catch {
+      console.log('skipped report.png (neither sips nor pdftoppm is available)');
+    }
   }
   await page.context().close();
 }

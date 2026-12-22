@@ -326,36 +326,38 @@
   overscroll-behavior: contain;
 }
 
-.panel.sheet .tabs {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding-right: 40px;
+.sheet-head {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  touch-action: none;
 }
 
 .sheet-handle {
-  height: 14px;
-  flex: none;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  background: var(--bg);
-}
-
-.sheet-handle::before {
-  content: '';
+  position: absolute;
+  top: 5px;
+  left: 50%;
   width: 40px;
   height: 3px;
+  margin-left: -20px;
   background: var(--border-strong);
 }
 
+.sheet-title {
+  flex: 1;
+  margin: 0;
+  padding-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .sheet-close {
-  position: absolute;
-  top: 14px;
-  right: 0;
-  height: 29px;
-  width: 36px;
-  border-left: 1px solid var(--border);
-  background: var(--bg);
+  margin-top: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -894,7 +894,7 @@ try {
   check(
     'on a phone the panel opens as a bottom sheet with the chosen tab',
     sheetBox !== null &&
-      (await sheet.locator('.tabs .tab[data-active]').innerText()).includes('Load cases') &&
+      (await sheet.locator('.sheet-title').innerText()).includes('Load cases') &&
       (await sheet.locator('.panel-body').innerText()).includes('Combinations'),
   );
   const barTabFree = await page.evaluate(() => {
@@ -916,11 +916,12 @@ try {
         return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === p;
       })),
   );
-  await sheet.locator('.tabs .tab', { hasText: 'Design' }).click();
-  await settle(200);
+  await tab('Design').click();
+  await settle(300);
   check(
-    'tabs can be switched inside the sheet',
-    (await sheet.locator('.panel-body').innerText()).includes('IS 800'),
+    'another tab in the bar switches the open sheet',
+    (await sheet.count()) === 1 &&
+      (await sheet.locator('.panel-body').innerText()).includes('IS 800'),
   );
   await page.locator('.sheet-close').click();
   await settle(600);

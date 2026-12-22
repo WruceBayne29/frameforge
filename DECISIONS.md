@@ -370,3 +370,94 @@ and `fix-layout-shift` skills, read from their GitHub repositories.
       than Base UI Select: it gives the phone's own picker, works with autofill and the
       keyboard everywhere, and option groups (18 examples in 6 groups) read well in it. It
       is styled square to match. Default shadcn and effect libraries were not used.
+85. **Palette and surfaces.** One graphite ramp (#0b0c0d frame, #111214 bars, #17181b panels,
+    #1e1f23 inputs, #131417 viewport) with 1 px hairlines: depth comes from surface steps, not
+    shadows, and only floating things (menus, tooltips, dialogs, toasts) carry a neutral
+    shadow. The light theme is a drafting-office grey (#e9eaed bars, #f3f3f5 panels, #f7f7f8
+    viewport), not white paper, so it stays away from RCForge's cream sheet. Three text roles.
+    Contrast, computed with the WCAG formula for each text role on each surface: primary
+    ≥ 11.5:1 and secondary ≥ 7.2:1 in both themes; muted ≥ 4.86:1 (dark) and ≥ 5.03:1 (light);
+    the orange ink ≥ 6.27:1 (dark) and ≥ 4.55:1 (light). Form-field outlines have their own
+    colour at ≥ 3:1 against the panel (WCAG 1.4.11); panel hairlines are decorative. Radius is
+    2 px everywhere, so nothing is a pill.
+86. **One accent: safety orange** (#ff6a1a dark, #c24606 light, with a lighter / darker "ink"
+    for text). It marks only the selection (viewport and tables), the active tool, the active
+    tab and diagram (a 2 px bar, not a fill), warnings, analysis errors, the focus ring and
+    failing members. Text on the accent: 6.79:1 dark, 5.03:1 light (the first light value,
+    #d24d08, gave 4.37:1 and was darkened). Primary buttons use the primary text colour as a
+    fill, as unslop suggests for dark themes; checkboxes and sliders are neutral. Signal red
+    was not chosen because loads are drawn in a red-pink and red reads as "error". Hover in
+    the viewport is white (black on light) instead of the former amber, a second orange.
+87. **Viewport colours** carry meaning, so the viewport is the one place with several hues:
+    loads and compression rose-red, reactions green, moments and axial tension blue, shear
+    teal, deflected shape lilac, trusses steel blue, plates slate; each is ≥ 4.37:1 against
+    the viewport in both themes. The moment colour moved off orange so the accent stays unique.
+88. **Utilisation ramp, colour-blind safe.** The old green → amber → red HSL ramp with a magenta
+    "fails" is the red–green pair deuteranopes cannot separate. It is now blue (0) → teal
+    (0.5) → olive (0.8) → ochre (1.0), with luminance rising at every step (a unit test checks
+    20 steps), so it reads by lightness alone; failing members are safety orange. On the dark
+    viewport the stops are 3.8–9.9:1. In the light theme the viewport darkens the ramp by
+    30 %, which lifts the ochre end from 2.95:1 to 3.28:1; the PDF report uses the ramp as is.
+    Tables no longer put white text on the colour: a 9 px swatch sits next to the figure, and
+    a failing ratio is set in the orange ink, so colour is never the only signal.
+89. **Type.** IBM Plex Sans (400 / 500 / 600) for labels, IBM Plex Mono for numbers and
+    coordinates outside tables (inputs, status bar, viewport caption and labels, legends,
+    ratios, keycaps), tabular figures everywhere. Tables stay in Plex Sans with tabular
+    figures: in mono the design table's text columns ("Buckling y-y + bending") were too wide
+    for the panel. Section headings are 12 px semibold sentence case over a hairline, replacing
+    the uppercase tracked labels. Latin subsets, self-hosted, with `size-adjust` /
+    `ascent-override` fallbacks on Arial and Courier to soften the font swap.
+90. **Layout.** A 40 px top bar: wordmark with a flat cube glyph (no tile), the menu bar, icon
+    groups for file actions and history, the examples picker, the project name and, on the
+    right, the command palette button with its keycap, theme and help. A 41 px vertical tool
+    rail; tooltips show name, key and hint. Tool settings moved into a docked box at the
+    viewport's top-left, shown only for tools that have settings, and the tool prompt moved to
+    the status bar as a `>` command line (the pill over the canvas went). The side panel is
+    400 px so its seven tabs fit one row at 11.5 px (measured: the tabs need 422 px at 12 px
+    with 6 px padding); below 1100 px they wrap to two rows.
+91. **Status bar:** prompt · X Y Z of the pointer on the working plane (snapped, three decimals,
+    for any tool — the viewer reports it on every pointer move through a small external store,
+    without re-rendering the scene) · counts · equations and δmax · the shown case or
+    combination · units. The counts keep their wording because the e2e suite and users read
+    them. On touch screens the coordinates are hidden (there is no hover position).
+92. **Phone.** The side panel becomes a row of tabs above the status bar; a tab opens the panel
+    as a Base UI Drawer bottom sheet. It is non-modal (the model above stays usable), snaps to
+    half or full height, can be swiped down and has a close button. It docks above the tab bar
+    instead of covering it and is clipped there, so the part a snap point pushes down takes no
+    taps (the first version covered the tab bar; the e2e run caught it). The tab bar switches
+    tabs while the sheet is open, so the sheet shows only a title and the content. Arriving at
+    phone width starts with the sheet closed. The top bar keeps the menus, examples and
+    palette; file actions, theme and help are reached through the menus there.
+93. **Motion** (review-animations). Menus 140 ms and tooltips 125 ms on one strong ease-out from
+    the trigger (`--transform-origin`), tooltips instant after the first; dialogs 200 ms; the
+    sheet 400 ms on the iOS drawer curve; toasts are Sonner's own. The command palette opens
+    and closes without animation, as a frequent keyboard action. No `transition: all`; hovers
+    are colour changes gated by `(hover: hover) and (pointer: fine)`. Under
+    `prefers-reduced-motion` only opacity changes remain.
+94. **Bundle.** Base UI is the main cost, about 69 kB gzipped. cmdk, with the Radix Dialog it
+    brings (about 21 kB gzipped together), loads the first time the palette opens, and the
+    phone sheet component loads only at phone width. three.js, React and Base UI are separate
+    chunks so an app update does not invalidate them. Measured with `vite build`: JavaScript
+    on first load went from 328 kB to 414 kB gzipped (+26 %), plus 7 kB of CSS and the fonts.
+95. **Command registry** (`src/ui3d/commands.ts`). One pure list of commands (id, group, label,
+    keywords, shortcut, enabled, checked, run) builds the menu bar, the palette and the
+    keyboard shortcuts, so an action appears in all three at once. It is unit tested in Node.
+    New shortcuts: `Ctrl/⌘ K` (palette, also from inside a form field), `Ctrl/⌘ O` and
+    `Ctrl/⌘ S`. The palette has its own filter (every typed word must match; label matches
+    rank first): cmdk's default fuzzy match put "Save view as PNG" first for "envelope".
+96. **Copy.** Short labels without trailing periods (`Examples`, `Commands`, `Type a command`);
+    notifications state the result plainly; error toasts carry a mono `Error` prefix, so colour
+    is not the only signal.
+97. **Unsure, left for the owner.**
+    - The light theme is complete but was tuned less than the dark one.
+    - The panels (Properties, Tables, Load cases, Generate, Results, Design, Advanced) were
+      restyled with CSS, not restructured; wide tables still scroll sideways, as before.
+    - Native `<select>` stays for pickers (84), although the brief listed selects among the
+      primitives to adopt.
+    - The font fallback metrics were set by eye, not measured with the fix-layout-shift
+      harness on a throttled connection.
+    - Overlapping load labels in the 3D view predate the redesign and are not fixed here.
+    - JavaScript on first load grew by about 86 kB gzipped (94).
+    - The e2e suite was run in a cloud container whose Chromium build is older than the one
+      the pinned Playwright expects (a symlink bridged the version folders); CI runs it with
+      its own browser.

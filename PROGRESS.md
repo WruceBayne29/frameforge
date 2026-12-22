@@ -1,6 +1,29 @@
 # Progress
 
-## Current work: IS 800 Table 4 combinations and example sizes (branch `fix/is800-combinations`)
+## Current work: engineering CAD redesign (branch `design/cad-look`)
+
+Goal: give FrameForge its own identity — classic engineering CAD software, dense and exact — so
+it stops looking AI-generated and reads differently from RCForge and SlopeForge. Branched from
+`main` after PR #5; the PR targets `main` and is not merged. Decisions 82–97.
+
+- [x] Audit and direction (unslop), library choice (pick-ui-library): Base UI, cmdk, Sonner,
+  lucide, IBM Plex — decisions 82–84
+- [x] `src/ui3d/commands.ts`: one command list for the menu bar, the command palette and the
+  shortcuts, unit tested (`commands.test.ts`, 12 tests)
+- [x] Top bar with Base UI menu bar (File / Edit / View / Analysis / Help) and icon toolbars
+  with tooltips; vertical tool rail; docked tool settings; view bar with icon layer toggles;
+  CAD viewport caption; status bar with prompt, X Y Z, counts, shown set and units
+- [x] Ctrl/⌘ K command palette (cmdk in a Base UI dialog, lazy-loaded)
+- [x] Sonner notifications; Base UI dialogs (help, import) and tabs (side panel)
+- [x] Phone: side panel as a Base UI Drawer bottom sheet with snap points (lazy-loaded)
+- [x] Graphite dark theme by default, drafting-grey light theme, safety-orange accent,
+  colour-blind-safe utilisation ramp, measured WCAG AA contrast
+- [x] `scripts/e2e3d.mjs` updated for the new markup, with new checks for the palette, the menu
+  bar, tooltips and the phone bottom sheet
+- [x] Before / after shots in `docs/redesign/`, README screenshots and GIF regenerated
+  (`report.png` now also renders with poppler's `pdftoppm` where macOS `sips` is missing)
+
+## Earlier: IS 800 Table 4 combinations and example sizes (branch `fix/is800-combinations`)
 
 Goal: the two open points of PR #4. Branched from `main` (88e7f01); the PR targets `main`.
 

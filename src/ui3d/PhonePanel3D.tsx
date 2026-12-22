@@ -53,16 +53,19 @@ export default function PhonePanel3D() {
         <Drawer.Portal>
           <Drawer.Viewport className="sheet-viewport">
             <Drawer.Popup className="panel sheet" data-testid="panel-sheet">
-              <div className="sheet-handle" aria-hidden="true" />
-              <Drawer.Title className="visually-hidden">
-                {PANEL_TABS.find((t) => t.id === ws.tab)?.label}
-              </Drawer.Title>
-              <PanelTabs />
-              <Drawer.Close className="sheet-close icon-btn" aria-label="Close panel">
-                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                  <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="1.5" fill="none" />
-                </svg>
-              </Drawer.Close>
+              <header className="sheet-head">
+                <span className="sheet-handle" aria-hidden="true" />
+                <Drawer.Title className="sheet-title">
+                  {PANEL_TABS.find((t) => t.id === ws.tab)?.label}
+                </Drawer.Title>
+                <Drawer.Close className="sheet-close icon-btn" aria-label="Close panel">
+                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                    <path d="M6 9l6 6 6-6" stroke="currentColor" strokeWidth="1.5" fill="none" />
+                  </svg>
+                </Drawer.Close>
+              </header>
+              {/* The tab bar under the sheet switches tabs; the sheet shows only the content. */}
+              <PanelTabs list={false} />
             </Drawer.Popup>
           </Drawer.Viewport>
         </Drawer.Portal>

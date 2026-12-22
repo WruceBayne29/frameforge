@@ -49,7 +49,7 @@ function TabList() {
   );
 }
 
-export function PanelTabs() {
+export function PanelTabs({ list = true }: { list?: boolean }) {
   const ws = useWorkspace();
   return (
     <Tabs.Root
@@ -57,7 +57,7 @@ export function PanelTabs() {
       value={ws.tab}
       onValueChange={(value) => ws.showTab(value as PanelTab)}
     >
-      <TabList />
+      {list && <TabList />}
       {PANEL_TABS.map((t) => (
         <Tabs.Panel key={t.id} value={t.id} className="panel-body">
           {ws.tab === t.id && <TabContent tab={t.id} />}
