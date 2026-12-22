@@ -40,18 +40,20 @@
   --canvas: #f7f7f8;
   --border: #c9cbd1;
   --border-strong: #a9acb4;
+  /* Form-field outlines: at least 3:1 against the panel (WCAG 1.4.11). */
+  --control-border: #878b94;
   --text: #16171a;
   --text-2: #3f4248;
   --muted: #5c5f67;
-  --accent: #d24d08;
+  --accent: #c24606;
   --accent-ink: #b33f04;
   --accent-text: #ffffff;
-  --accent-soft: rgb(210 77 8 / 0.1);
-  --select-row: rgb(210 77 8 / 0.12);
+  --accent-soft: rgb(194 70 6 / 0.1);
+  --select-row: rgb(194 70 6 / 0.12);
   --ok: #1d7a4d;
   --ok-soft: rgb(29 122 77 / 0.1);
   --danger: #b33f04;
-  --danger-soft: rgb(210 77 8 / 0.1);
+  --danger-soft: rgb(194 70 6 / 0.1);
   --scrim: rgb(20 21 24 / 0.32);
   --shadow: 0 8px 24px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.08);
 
@@ -81,6 +83,7 @@
   --canvas: #131417;
   --border: #2d2f35;
   --border-strong: #41444c;
+  --control-border: #6a6e77;
   --text: #e4e5e7;
   --text-2: #b4b6bc;
   --muted: #92959d;
@@ -181,6 +184,13 @@ input[type='text'] {
   border-radius: var(--radius);
   padding: 3px 8px;
   min-height: var(--row);
+}
+
+select,
+input[type='number'],
+input[type='text'],
+textarea {
+  border-color: var(--control-border);
 }
 
 select {

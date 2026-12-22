@@ -494,3 +494,22 @@ export function commandForKey(
   if (key === 'g') return pick('tool.snap');
   return null;
 }
+
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Every typed word must appear in the command (its label, group or keywords); commands whose
+ * label starts with the words, or whose label words start with them, rank first. Stricter than
+ * cmdk's default fuzzy match, which lets "envelope" match "Save view as PNG".
+ */
+export function paletteScore(value: string, search: string, keywords: string[] = []): number {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 1;
+  const label = value.toLowerCase();
+  const all = `${label} ${keywords.join(' ').toLowerCase()}`;
+  if (!words.every((w) => all.includes(w))) return 0;
+  if (label.startsWith(words.join(' '))) return 1;
+  if (words.every((w) => new RegExp(`(^|[^a-z0-9])${escapeRe(w)}`).test(label))) return 0.8;
+  if (words.every((w) => label.includes(w))) return 0.6;
+  return 0.3;
+}

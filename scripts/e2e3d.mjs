@@ -1338,21 +1338,25 @@ try {
   // An embedding page talks to FrameForge in an iframe by postMessage.
   const page6 = await context.newPage();
   watch(page6);
+  // The listener is in place before the iframe starts, as an embedding page would have it.
   await page6.setContent(
-    `<iframe id="ff" src="${url.split('#')[0].split('?')[0]}" style="width:1000px;height:700px"></iframe>`,
+    `<script>
+      window.replies = [];
+      window.ready = false;
+      window.addEventListener('message', (e) => {
+        if (e.data?.frameforge === 'ready') window.ready = true;
+        if (e.data?.frameforge === 'result') window.replies.push(e.data);
+      });
+    </script>
+    <iframe id="ff" src="${url.split('#')[0].split('?')[0]}" style="width:1000px;height:700px"></iframe>`,
   );
   const embedded = await page6.evaluate(async () => {
     const frame = document.getElementById('ff').contentWindow;
-    const replies = [];
-    let ready = false;
-    window.addEventListener('message', (e) => {
-      if (e.data?.frameforge === 'ready') ready = true;
-      if (e.data?.frameforge === 'result') replies.push(e.data);
-    });
+    const replies = window.replies;
     const wait = async (test) => {
       for (let k = 0; k < 200 && !test(); k++) await new Promise((r) => setTimeout(r, 50));
     };
-    await wait(() => ready);
+    await wait(() => window.ready);
     const send = async (request) => {
       const n = replies.length;
       frame.postMessage(request, '*');
@@ -1376,7 +1380,7 @@ try {
     frame.postMessage({ type: 'load', model }, '*');
     await new Promise((r) => setTimeout(r, 300));
     return {
-      ready,
+      ready: window.ready,
       early,
       load,
       fy: analysed?.result?.results?.['case:C1']?.reactions?.A?.fy,

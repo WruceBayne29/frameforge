@@ -845,7 +845,7 @@ export class ViewerEngine {
             const d = design[m.id];
             // Darker on a light background so the ochre end keeps 3:1 contrast.
             return d
-              ? utilisationColor(d.result.utilisation, isLight(palette.background) ? 0.76 : 1)
+              ? utilisationColor(d.result.utilisation, isLight(palette.background) ? 0.7 : 1)
               : palette.muted;
           }
           return m.type === 'truss' ? palette.truss : palette.beam;

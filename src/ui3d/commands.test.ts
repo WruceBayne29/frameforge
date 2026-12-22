@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EXAMPLES_3D } from '../examples3d';
 import { isPlane } from '../model3d';
-import { buildCommands, commandById, commandForKey, contourCycle, modKey } from './commands';
+import {
+  buildCommands,
+  commandById,
+  commandForKey,
+  contourCycle,
+  modKey,
+  paletteScore,
+} from './commands';
 import type { Command, CommandHost } from './commands';
 import { initialState3D, reducer3D } from './state';
 import type { Action3D, AppState3D } from './state';
@@ -233,5 +240,18 @@ describe('keyboard shortcuts', () => {
       true,
     );
     expect(commandById(mac, 'help.palette')?.shortcut).toBe('⌘ K');
+  });
+});
+
+describe('palette matching', () => {
+  it('needs every word and ranks label matches first', () => {
+    expect(paletteScore('Save view as PNG file.image', 'envelope', ['export'])).toBe(0);
+    expect(paletteScore('Envelope of the combinations results.envelope', 'envelope')).toBe(1);
+    expect(paletteScore('Pad footing and column example.pad-footing', 'pad footing')).toBe(1);
+    expect(paletteScore('Member tool tool.member', 'tool mem')).toBe(0.8);
+    expect(paletteScore('Undo edit.undo', 'do')).toBe(0.6);
+    expect(paletteScore('Snap to grid tool.snap', 'tools', ['Tools'])).toBe(0.3);
+    expect(paletteScore('Anything', '  ')).toBe(1);
+    expect(paletteScore('Contour: σ (MPa)', '(mpa')).toBe(0.8);
   });
 });

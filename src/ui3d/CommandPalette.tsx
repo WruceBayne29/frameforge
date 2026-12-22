@@ -1,6 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Command as Cmdk } from 'cmdk';
 import { Check } from 'lucide-react';
+import { paletteScore } from './commands';
 import type { Command, CommandGroup } from './commands';
 import { Keys } from './ui/IconButton';
 
@@ -54,7 +55,7 @@ export default function CommandPalette({
         <Dialog.Backdrop className="palette-backdrop" />
         <Dialog.Popup className="palette" data-testid="command-palette" aria-label="Commands">
           <Dialog.Title className="visually-hidden">Command palette</Dialog.Title>
-          <Cmdk label="Commands" loop>
+          <Cmdk label="Commands" loop filter={paletteScore}>
             <div className="palette-input">
               <span className="palette-prompt" aria-hidden="true">
                 &gt;
@@ -72,8 +73,8 @@ export default function CommandPalette({
                     {items.map((c) => (
                       <Cmdk.Item
                         key={c.id}
-                        value={`${HEADINGS[group]} ${c.label} ${c.id}`}
-                        keywords={c.keywords}
+                        value={`${c.label} ${c.id}`}
+                        keywords={[HEADINGS[group], ...(c.keywords ?? [])]}
                         onSelect={() => run(c)}
                         className="palette-item"
                       >
