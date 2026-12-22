@@ -1,97 +1,14 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
 import { addNode, isPlane, projectCases } from '../model3d';
 import type { GlobalDirection, SolidFace } from '../model3d';
 import { NumberField, RestraintBoxes, SectionSelect3D } from './fields3d';
 import { LOAD_TOOL_TARGET, LOAD_TOOL_UNIT, applySupport, applyToolLoad } from './state';
-import type { LoadToolKind, SupportPreset, Tool3D } from './state';
+import type { LoadToolKind, SupportPreset } from './state';
 import { useStore3D } from './store';
 import { notify } from './toast';
-
-const icon = (path: ReactNode) => (
-  <svg
-    viewBox="0 0 24 24"
-    width="20"
-    height="20"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    {path}
-  </svg>
-);
-
-export const TOOLS_3D: Array<{
-  id: Tool3D;
-  label: string;
-  key: string;
-  hint: string;
-  icon: ReactNode;
-}> = [
-  {
-    id: 'select',
-    label: 'Select',
-    key: 'V',
-    hint: 'Click to select, Shift+click to add; drag to orbit, right-drag to pan',
-    icon: icon(<path d="M5 3l14 8-6 2-2 6z" />),
-  },
-  {
-    id: 'node',
-    label: 'Node',
-    key: 'N',
-    hint: 'Type coordinates, or click the grid at the working elevation',
-    icon: icon(
-      <>
-        <circle cx="12" cy="12" r="3.5" />
-        <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
-      </>,
-    ),
-  },
-  {
-    id: 'member',
-    label: 'Member',
-    key: 'M',
-    hint: 'Click two nodes (or grid points); keep clicking to chain',
-    icon: icon(
-      <>
-        <path d="M6 18L18 6" />
-        <circle cx="5" cy="19" r="2" />
-        <circle cx="19" cy="5" r="2" />
-      </>,
-    ),
-  },
-  {
-    id: 'plate',
-    label: 'Plate',
-    key: 'P',
-    hint: 'Click four corner nodes in order around the plate',
-    icon: icon(<path d="M4 16l6-9h10l-6 9z" />),
-  },
-  {
-    id: 'support',
-    label: 'Support',
-    key: 'S',
-    hint: 'Click a node, or apply to the selected nodes',
-    icon: icon(<path d="M12 5l-6 10h12zM4 19h16" />),
-  },
-  {
-    id: 'load',
-    label: 'Load',
-    key: 'L',
-    hint: 'Click an element, or apply to the selection',
-    icon: icon(<path d="M12 3v15M7 13l5 5 5-5M4 21h16" />),
-  },
-  {
-    id: 'delete',
-    label: 'Delete',
-    key: 'X',
-    hint: 'Click anything to delete it',
-    icon: icon(<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6" />),
-  },
-];
+import { TOOL_INFO } from './commands';
+import { IconButton } from './ui/IconButton';
+import { Glyph, TOOL_GLYPHS } from './ui/icons';
 
 const LOAD_KINDS: Array<{ id: LoadToolKind; label: string }> = [
   { id: 'nodal', label: 'Force on a node' },
@@ -133,11 +50,39 @@ function NodeInput() {
   );
 }
 
+/** The tool palette: a vertical rail of icon buttons (a horizontal strip on a phone). */
 export function Toolbar3D() {
+  const { state, dispatch } = useStore3D();
+  return (
+    <aside className="toolbar" aria-label="Modelling tools">
+      <div className="tool-buttons" role="toolbar" aria-orientation="vertical">
+        {TOOL_INFO.map((t) => (
+          <IconButton
+            key={t.id}
+            label={t.label}
+            shortcut={t.key}
+            hint={t.hint}
+            side="right"
+            className={`tool${state.tool === t.id ? ' active' : ''}`}
+            pressed={state.tool === t.id}
+            icon={<Glyph size={18}>{TOOL_GLYPHS[t.id]}</Glyph>}
+            onClick={() => dispatch({ type: 'tool', tool: t.id })}
+          />
+        ))}
+      </div>
+    </aside>
+  );
+}
+
+/**
+ * Settings of the active tool, in a docked box over the top-left of the viewport (the
+ * select tool has none; its prompt is in the status bar).
+ */
+export function ToolOptions3D() {
   const { state, dispatch } = useStore3D();
   const { tool, toolOptions: o, project, selection } = state;
   const set = (options: Partial<typeof o>) => dispatch({ type: 'toolOptions', options });
-  const current = TOOLS_3D.find((t) => t.id === tool);
+  const current = TOOL_INFO.find((t) => t.id === tool);
   const target = LOAD_TOOL_TARGET[o.loadKind];
   const plane = tool === 'node' || tool === 'member' || tool === 'plate';
   const planeMode = isPlane(project);
@@ -152,28 +97,14 @@ export function Toolbar3D() {
     if (r) dispatch({ type: 'edit', project: r.project, selection: { kind: 'load', ids: [r.id] } });
   };
 
+  if (tool === 'select') return null;
   return (
-    <aside className="toolbar" aria-label="Modelling tools">
-      <div className="tool-buttons">
-        {TOOLS_3D.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`tool${tool === t.id ? ' active' : ''}`}
-            title={`${t.label} (${t.key}) — ${t.hint}`}
-            aria-pressed={tool === t.id}
-            onClick={() => dispatch({ type: 'tool', tool: t.id })}
-          >
-            {t.icon}
-            <span>{t.label}</span>
-            <kbd>{t.key}</kbd>
-          </button>
-        ))}
-      </div>
-
-      <div className="tool-options">
-        {current && <p className="tool-hint">{current.hint}.</p>}
-
+    <section className="tool-options" aria-label={`${current?.label ?? 'Tool'} options`}>
+      <header className="tool-options-head">
+        <Glyph size={14}>{TOOL_GLYPHS[tool]}</Glyph>
+        <span>{current?.label}</span>
+      </header>
+      <div className="tool-options-body">
         {tool === 'node' && <NodeInput />}
 
         {tool === 'member' && (
@@ -382,13 +313,7 @@ export function Toolbar3D() {
             </label>
           </>
         )}
-        {tool === 'select' && (
-          <p className="tool-hint">
-            {planeMode && 'Drag a node to move it — the results update as you drag. '}
-            Edit the selection in Properties; generators, materials and sections are under Generate.
-          </p>
-        )}
       </div>
-    </aside>
+    </section>
   );
 }

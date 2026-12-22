@@ -309,3 +309,64 @@ members".
     The heavier columns suggested for the building frame were not needed: none of its columns
     is near capacity.
 
+
+### Redesign: engineering CAD look (branch `design/cad-look`)
+
+The owner asked for FrameForge to stop looking AI-generated and to read as classic engineering
+CAD software, clearly different from RCForge (cream calculation sheet, serif, rust / ochre /
+olive) and SlopeForge (cool, colourful survey map). The owner was away and approved the
+direction in advance, so these were decided here. Method: the unslop skill (audit → direction
+→ nine passes) and Emil Kowalski's `pick-ui-library`, `emil-design-eng`, `review-animations`
+and `fix-layout-shift` skills, read from their GitHub repositories.
+
+82. **Audit (before, `docs/redesign/before/`).** Heavy slop by the unslop list:
+    - Colour: Tailwind slate surfaces with sky-blue accent (#38bdf8 / #0369a1) on everything —
+      active tool, active tab, active diagram, every "on" toggle, the logo tile, primary
+      buttons and the toast — so nothing stood out; soft 24 px shadows on floating cards;
+      `backdrop-filter: blur` glass on the viewer overlays.
+    - Components: pill toggles (`border-radius: 999px`) for Deformed / Reactions / Loads /
+      Supports / Labels / Grid / Utilisation; pill toasts; pill utilisation badges with white
+      text on a hue (fails contrast on the amber end); 9–14 px radii on cards and dialogs;
+      stat cards (Nodes 36, Members 63 …) as equal soft tiles.
+    - Type: system-ui at 13 px with mixed weights (600 / 700 on tabs, badges, reactions);
+      uppercase tracked `h4` section labels everywhere; numbers in the proportional face.
+    - Layout: the top bar wrapped and scrolled sideways on a phone; text-only action buttons
+      (Open Import Save Share PDF report Undo Redo Light Help) with no grouping; the phone
+      panel was a fixed 42 vh block with a ▾ toggle; the status bar had no coordinates and
+      did not say which load case was shown.
+    - Colour safety: utilisation was a green → amber → red HSL ramp plus magenta, the classic
+      red–green pair that deuteranopes cannot separate.
+    - Motion: little, but `transition` defaults and blur glass on overlays.
+83. **Direction.**
+    - *Product:* a structural-analysis program in the browser for civil-engineering students
+      and engineers — model frames, trusses, plates and solids, combine load cases, check
+      steel to IS 800.
+    - *Character:* exact, dense, workmanlike.
+    - *World:* an analysis workstation — STAAD.Pro / SAP2000 / a CAD program on a graphite
+      screen, viewports, command prompts, keycaps, a plotter's output.
+    - *Moments:* the viewport (diagrams, contours, utilisation colours are the only rich
+      colour) and the design table.
+    - *Signature:* a CAD viewport caption in mono brackets in the top-left corner of the view,
+      `[Iso] [Mz kN·m] [ULS 1.5 (D+L)]`, matched by a status bar with live X Y Z coordinates,
+      units and the active result set.
+84. **Libraries.** Picked with `pick-ui-library`:
+    - **Base UI** (`@base-ui/react`) for unstyled primitives: Menubar / Menu (the File, Edit,
+      View, Analysis, Help menus), Dialog (help, import, command palette), Tabs (side panel),
+      Tooltip (every icon button) and **Drawer** for the phone bottom sheet. The brief named
+      Vaul for the sheet "unless pick-ui-library argues otherwise", and it does: its pick for
+      drawers is Base UI Drawer, which has snap points and swipe dismissal, and using it
+      avoids a second primitive library (Vaul brings Radix Dialog). Base UI over Radix for
+      the same reason, and because the skill picks it.
+    - **cmdk** for the Ctrl/⌘ K command palette (its own pick). It is rendered as a plain
+      `Command` inside our Base UI Dialog, not `Command.Dialog`.
+    - **Sonner** for notifications, replacing the hand-made toasts (`notify()` keeps its
+      signature, so no caller changed).
+    - **lucide-react** for generic action icons (open, save, share, undo …), the unslop
+      default set; the structural tools (node, member, plate, support, load) keep drawn
+      glyphs on the same 24 px grid and 1.5 stroke, because no icon set has them.
+    - **@fontsource/ibm-plex-sans** and **ibm-plex-mono**, latin subset, self-hosted: a
+      technical sans for labels and a mono for every number, coordinate and result.
+    - Native `<select>` is kept for the example, result-set, contour and form pickers rather
+      than Base UI Select: it gives the phone's own picker, works with autofill and the
+      keyboard everywhere, and option groups (18 examples in 6 groups) read well in it. It
+      is styled square to match. Default shadcn and effect libraries were not used.

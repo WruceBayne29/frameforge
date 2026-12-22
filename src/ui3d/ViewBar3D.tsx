@@ -1,18 +1,10 @@
 import { isPlane, resultSets } from '../model3d';
-import { DIAGRAMS_3D, FIELDS_3D } from './format3d';
+import { CAMERA_PRESETS, TOGGLES_3D } from './commands';
+import { DIAGRAMS_3D, FIELDS_3D, fieldInfo } from './format3d';
 import { PLANE_DIAGRAMS, useStore3D } from './store';
-import type { CameraPreset, ViewOptions3D } from './store';
-
-type Toggle = 'deformed' | 'reactions' | 'loads' | 'supports' | 'labels' | 'grid';
-
-const TOGGLES: Array<{ key: Toggle; label: string; title: string }> = [
-  { key: 'deformed', label: 'Deformed', title: 'Show the deflected shape (D)' },
-  { key: 'reactions', label: 'Reactions', title: 'Show support reactions (R)' },
-  { key: 'loads', label: 'Loads', title: 'Show applied loads' },
-  { key: 'supports', label: 'Supports', title: 'Show support symbols' },
-  { key: 'labels', label: 'Labels', title: 'Show node and element ids' },
-  { key: 'grid', label: 'Grid', title: 'Show the ground grid' },
-];
+import type { ViewOptions3D } from './store';
+import { IconButton, Tip } from './ui/IconButton';
+import { Glyph, TOGGLE_GLYPHS } from './ui/icons';
 
 /**
  * Which results are shown: one load case, one combination, or the envelope of the
@@ -61,7 +53,7 @@ export function ResultsPicker3D({ className = 'results-picker' }: { className?: 
 }
 
 /** What the 3D viewer shows: member diagrams, contours and overlays. */
-export function ViewBar3D({ onImage }: { onImage: () => void }) {
+export function ViewBar3D() {
   const { state, dispatch } = useStore3D();
   const v = state.view;
   const { members, plates, solids } = state.project;
@@ -73,31 +65,37 @@ export function ViewBar3D({ onImage }: { onImage: () => void }) {
     { name: 'Plates', show: plates.length > 0 },
     { name: 'Solids', show: solids.length > 0 },
   ];
+  const toggles = TOGGLES_3D.filter((t) => t.key !== 'utilisation' || members.length > 0);
   return (
-    <div className="viewbar">
+    <div className="viewbar" role="toolbar" aria-label="View">
       <ResultsPicker3D />
       {members.length > 0 && (
         <div className="segmented" role="group" aria-label="Member force diagram">
-          <button
-            type="button"
-            title="Hide member diagrams (0)"
-            className={v.diagram === 'none' ? 'active' : ''}
-            aria-pressed={v.diagram === 'none'}
-            onClick={() => set({ diagram: 'none' })}
-          >
-            None
-          </button>
-          {diagrams.map((d) => (
+          <Tip label="No member diagram" shortcut="0">
             <button
-              key={d.id}
               type="button"
-              title={`${d.title}, ${d.unit} (${DIAGRAMS_3D.indexOf(d) + 1})`}
-              className={v.diagram === d.id ? 'active' : ''}
-              aria-pressed={v.diagram === d.id}
-              onClick={() => set({ diagram: d.id })}
+              className={v.diagram === 'none' ? 'active' : ''}
+              aria-pressed={v.diagram === 'none'}
+              onClick={() => set({ diagram: 'none' })}
             >
-              {d.label}
+              None
             </button>
+          </Tip>
+          {diagrams.map((d) => (
+            <Tip
+              key={d.id}
+              label={`${d.title} (${d.unit})`}
+              shortcut={String(DIAGRAMS_3D.indexOf(d) + 1)}
+            >
+              <button
+                type="button"
+                className={v.diagram === d.id ? 'active' : ''}
+                aria-pressed={v.diagram === d.id}
+                onClick={() => set({ diagram: d.id })}
+              >
+                {d.label}
+              </button>
+            </Tip>
           ))}
         </div>
       )}
@@ -122,53 +120,30 @@ export function ViewBar3D({ onImage }: { onImage: () => void }) {
             ))}
         </select>
       )}
-      {members.length > 0 && (
-        <label
-          className={`chip${v.utilisation ? ' on' : ''}`}
-          title="Colour members by their IS 800 utilisation ratio (U)"
-        >
-          <input
-            type="checkbox"
-            checked={v.utilisation}
-            onChange={(e) => set({ utilisation: e.target.checked })}
+      <div className="toolbar-group layers" role="group" aria-label="Layers">
+        {toggles.map((t) => (
+          <IconButton
+            key={t.key}
+            label={t.label}
+            hint={t.title}
+            shortcut={t.shortcut}
+            className={`toggle${v[t.key] ? ' on' : ''}`}
+            pressed={v[t.key]}
+            icon={<Glyph>{TOGGLE_GLYPHS[t.key]}</Glyph>}
+            onClick={() => set({ [t.key]: !v[t.key] })}
           />
-          Utilisation
-        </label>
-      )}
-      {TOGGLES.map((t) => (
-        <label key={t.key} className={`chip${v[t.key] ? ' on' : ''}`} title={t.title}>
-          <input
-            type="checkbox"
-            checked={v[t.key]}
-            onChange={(e) => set({ [t.key]: e.target.checked })}
-          />
-          {t.label}
-        </label>
-      ))}
-      <button
-        type="button"
-        className="ghost"
-        title="Download the view as a PNG image"
-        onClick={onImage}
-      >
-        Image
-      </button>
+        ))}
+      </div>
     </div>
   );
 }
 
-const PRESETS: Array<{ id: CameraPreset; label: string; title: string }> = [
-  { id: 'iso', label: 'Iso', title: 'Isometric view' },
-  { id: 'top', label: 'Top', title: 'View from above (plan)' },
-  { id: 'front', label: 'Front', title: 'View along −Z (elevation)' },
-  { id: 'side', label: 'Side', title: 'View along −X (side elevation)' },
-  { id: 'fit', label: 'Fit', title: 'Fit the model to the window (F)' },
-];
-
 export function ViewPresets() {
   const { state, dispatch } = useStore3D();
   // Plane frame mode keeps the orthographic front view; only "Fit" applies.
-  const presets = isPlane(state.project) ? PRESETS.filter((p) => p.id === 'fit') : PRESETS;
+  const presets = isPlane(state.project)
+    ? CAMERA_PRESETS.filter((p) => p.id === 'fit')
+    : CAMERA_PRESETS;
   return (
     <div className="viewer-presets" role="group" aria-label="Camera">
       {isPlane(state.project) && (
@@ -182,7 +157,7 @@ export function ViewPresets() {
           type="button"
           className="ghost"
           title={p.title}
-          aria-label={p.title}
+          aria-pressed={p.id !== 'fit' ? state.camera.preset === p.id : undefined}
           onClick={() => dispatch({ type: 'camera', preset: p.id })}
         >
           {p.label}
@@ -226,6 +201,45 @@ export function ScaleControls() {
           }
         />
       </label>
+    </div>
+  );
+}
+
+const VIEW_NAMES: Record<string, string> = { iso: 'Iso', top: 'Top', front: 'Front', side: 'Side' };
+
+/**
+ * The viewport caption, CAD style, in the top-left corner: the view, what is drawn and which
+ * results are shown, e.g. `[Iso] [Mz kN·m] [ULS 1.5 (D+L)]`.
+ */
+export function ViewportCaption() {
+  const { state, solution } = useStore3D();
+  const v = state.view;
+  const project = state.project;
+  const view = isPlane(project) ? 'Front XY' : (VIEW_NAMES[state.camera.preset] ?? 'Iso');
+  const diagram = DIAGRAMS_3D.find((d) => d.id === v.diagram);
+  const parts: string[] = [view];
+  if (v.contour !== 'none') {
+    const f = fieldInfo(v.contour);
+    parts.push(`${f.label} ${f.unit}`);
+  } else if (diagram && project.members.length > 0) {
+    parts.push(`${diagram.label} ${diagram.unit}`);
+  }
+  if (state.advanced.mode !== null) parts.push(`Mode ${state.advanced.mode + 1}`);
+  const shown = solution.shown;
+  const sets = resultSets(project);
+  if (shown && sets.length > 1) {
+    const set = sets.find((s) => s.key === shown.key);
+    parts.push(
+      shown.kind === 'combination' && set
+        ? `${set.limit === 'service' ? 'SLS' : 'ULS'} ${shown.name}`
+        : shown.name,
+    );
+  }
+  return (
+    <div className="viewport-caption" aria-label="Viewport">
+      {parts.map((p, k) => (
+        <span key={k}>[{p}]</span>
+      ))}
     </div>
   );
 }
