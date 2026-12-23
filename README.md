@@ -115,7 +115,13 @@ shell and elasticity benchmarks.
 - Files, links and saved models of the former 2D version of FrameForge open as plane frames
 - Import models from other software: CSV tables (Excel), STAAD.Pro `.std` files, `?model=` URLs,
   a JavaScript / postMessage API and a command-line analyser (see below)
-- Dark and light themes, responsive layout down to phone width, keyboard shortcuts
+- A workstation-style interface: menu bar (File, Edit, View, Analysis, Help), icon toolbars
+  with tooltips and shortcuts, a CAD viewport caption, and a status bar with the tool prompt,
+  live X / Y / Z cursor coordinates, counts, the shown load case or combination and the units
+- Command palette (`Ctrl K` / `⌘ K`): every tool, example, load case, combination, view,
+  analysis panel, export and setting by name
+- Graphite dark theme by default and a light theme; on a phone the side panel becomes a bottom
+  sheet that snaps to half or full height; keyboard operable, reduced motion respected
 
 ## Bring your own model
 
@@ -377,6 +383,7 @@ flowchart LR
         Viewer["Viewer<br/>3D editor + diagrams + contours"]
         Panels["Panels<br/>properties · tables · generate · results · design · advanced"]
         Store["Store<br/>project + undo history"]
+        Commands["Commands<br/>menus · palette · shortcuts"]
     end
     subgraph Model["src/model3d — pure"]
         Project["Project3D<br/>kN · m · GPa · cm² · mm"]
@@ -404,6 +411,7 @@ flowchart LR
 
     Viewer --> Store
     Panels --> Store
+    Commands --> Store
     Store --> Project
     Gen --> Project
     Project --> Convert --> Skyline
@@ -431,7 +439,8 @@ src/
   examples3d/     nine 3D examples, plus the nine 2D examples converted to plane frames
   io/             JSON files, share links, migration of old 2D files and links, PDF report
   import/         CSV tables and bundles, STAAD.Pro .std reader, interchange JSON, results JSON
-  ui3d/           React components and the three.js viewer
+  ui3d/           React components and the three.js viewer; commands.ts is the one list of
+                  actions behind the menus, the command palette and the shortcuts
   solver/, model/, examples/
                   the original 2D solver and project model: kept to read old 2D files and as the
                   reference the plane-frame mode is tested against
@@ -441,6 +450,12 @@ docs/             THEORY.md (plane frames, IS 800), THEORY_3D.md (3D elements, m
                   solver, influence lines), IMPORT.md and model.schema.json, screenshots
 public/samples/   sample models to import (STAAD, CSV bundle, JSON)
 ```
+
+The interface uses unstyled [Base UI](https://base-ui.com) primitives (menus, dialogs, tabs,
+tooltips, the phone bottom sheet), [cmdk](https://cmdk.paco.me) for the command palette,
+[Sonner](https://sonner.emilkowal.ski) for notifications and [lucide](https://lucide.dev) icons,
+all themed by the app's own CSS; IBM Plex Sans and Mono are self-hosted. The palette and the
+bottom sheet are loaded only when first used.
 
 Engineering rules the code holds itself to: strict TypeScript with no `any`, ESLint and Prettier
 clean, coverage thresholds enforced in CI, and lint + tests + build run before every commit.
@@ -458,6 +473,9 @@ clean, coverage thresholds enforced in CI, and lint + tests + build run before e
 | `X` | Delete tool | `F` | Fit to window |
 | `Del` | Delete selection | `G` | Toggle snap |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo | `?` | Help |
+| `Ctrl+K` | Command palette | `Ctrl+O` / `Ctrl+S` | Open / save a model file |
+
+On a Mac, `⌘` replaces `Ctrl`. The menus and the palette show every shortcut next to its command.
 
 ## Limitations
 

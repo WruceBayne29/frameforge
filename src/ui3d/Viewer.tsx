@@ -4,10 +4,10 @@ import type { Ref } from 'react';
 import { colorMapCss, modeAsResult, moveNode, nodalField, resultPeaks3D } from '../model3d';
 import type { AnalysisResult3D } from '../solver3d';
 import { DIAGRAMS_3D, fieldInfo, fieldTitle, fmt, legendTicks } from './format3d';
-import { clickAction, toolHint } from './interaction';
+import { setCursorPoint } from './cursor';
+import { clickAction } from './interaction';
 import { useStore3D } from './store';
 import type { Pick3D, Solution3D } from './store';
-import type { Vec3 } from './viewer/build';
 import { readPalette } from './viewer/palette';
 import { ViewerEngine } from './viewer/scene';
 
@@ -102,7 +102,6 @@ export function Viewer({ ref }: { ref?: Ref<ViewerHandle> }) {
   const engine = useRef<ViewerEngine | null>(null);
   const [failed, setFailed] = useState(false);
   const [palette, setPalette] = useState(readPalette);
-  const [cursor, setCursor] = useState<Vec3 | null>(null);
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
@@ -149,12 +148,12 @@ export function Viewer({ ref }: { ref?: Ref<ViewerHandle> }) {
           const action = clickAction(stateRef.current, { ...hit, additive });
           if (action) dispatch(action);
         },
-        onHover: (hit) => setCursor(hit.plane),
+        onCursor: setCursorPoint,
         onDragStart: (node) => dispatch({ type: 'dragStart', node }),
         onDrag: (node, point) => {
           const project = stateRef.current.project;
           dispatch({ type: 'drag', project: moveNode(project, node, ...point) });
-          setCursor(point);
+          setCursorPoint(point);
         },
       });
     } catch {
@@ -275,7 +274,6 @@ export function Viewer({ ref }: { ref?: Ref<ViewerHandle> }) {
     };
   }, [handle]);
 
-  const hint = toolHint(state);
   return (
     <div className="viewer3d" ref={container} data-testid="viewer3d">
       {failed && (
@@ -284,7 +282,6 @@ export function Viewer({ ref }: { ref?: Ref<ViewerHandle> }) {
           <span>This browser could not start WebGL. The tables and results still work.</span>
         </div>
       )}
-      {hint && <div className="canvas-hint">{hint}</div>}
       {mode && modeIndex !== null ? (
         <div className="legend3d" aria-label="Mode shape">
           <strong>Mode {modeIndex + 1}</strong>
@@ -298,11 +295,6 @@ export function Viewer({ ref }: { ref?: Ref<ViewerHandle> }) {
           diagrams={!influence}
           envelope={envelope ? (solution.all?.envelopeKeys.length ?? 0) : 0}
         />
-      )}
-      {cursor && (
-        <div className="canvas-readout">
-          x {fmt(cursor[0])} · y {fmt(cursor[1])} · z {fmt(cursor[2])} m
-        </div>
       )}
     </div>
   );

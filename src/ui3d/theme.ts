@@ -8,7 +8,8 @@ const THEME_KEY = 'frameforge-theme';
 function initialTheme(): Theme {
   const saved = readStored(THEME_KEY);
   if (saved === 'light' || saved === 'dark') return saved;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  // The graphite workstation is the default; the light theme is one click away.
+  return 'dark';
 }
 
 /** The colour theme, applied to the document and remembered between visits. */

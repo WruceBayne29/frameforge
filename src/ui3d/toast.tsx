@@ -1,51 +1,45 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { toast, Toaster } from 'sonner';
 
-export interface ToastMessage {
-  id: number;
-  text: string;
-  kind: 'info' | 'error';
+type Kind = 'info' | 'error';
+
+let mounted = false;
+/** Messages sent before the toaster is on screen (e.g. on start-up), shown once it is. */
+const waiting: Array<{ text: string; kind: Kind }> = [];
+
+function show(text: string, kind: Kind): void {
+  if (kind === 'error') toast.error(text, { duration: 6000 });
+  else toast(text, { duration: 3200 });
 }
-
-type Listener = (message: ToastMessage) => void;
-const listeners = new Set<Listener>();
-/** Messages sent before the toast area is on screen (e.g. on start-up), shown once it is. */
-const waiting: ToastMessage[] = [];
-let nextToastId = 1;
 
 /** Shows a short notification at the bottom of the screen. */
-export function notify(text: string, kind: 'info' | 'error' = 'info'): void {
-  const message = { id: nextToastId++, text, kind };
-  if (listeners.size === 0) waiting.push(message);
-  listeners.forEach((listener) => listener(message));
+export function notify(text: string, kind: Kind = 'info'): void {
+  if (!mounted) waiting.push({ text, kind });
+  else show(text, kind);
 }
 
-export function Toasts() {
-  const [messages, setMessages] = useState<ToastMessage[]>([]);
+/** The notification area (Sonner), styled as a status-line message. */
+export function Toasts({ theme }: { theme: 'light' | 'dark' }) {
   useEffect(() => {
-    const listener: Listener = (message) => {
-      setMessages((list) => [...list.slice(-2), message]);
-      window.setTimeout(
-        () => setMessages((list) => list.filter((m) => m.id !== message.id)),
-        message.kind === 'error' ? 6000 : 3200,
-      );
-    };
-    listeners.add(listener);
-    waiting.splice(0).forEach(listener);
+    // Sonner's own effect (a child) has subscribed by now.
+    mounted = true;
+    waiting.splice(0).forEach((m) => show(m.text, m.kind));
     return () => {
-      listeners.delete(listener);
+      mounted = false;
     };
   }, []);
   return (
-    <div className="toasts" aria-live="polite">
-      {messages.map((m) => (
-        <div
-          key={m.id}
-          className={`toast ${m.kind}`}
-          role={m.kind === 'error' ? 'alert' : 'status'}
-        >
-          {m.text}
-        </div>
-      ))}
-    </div>
+    <Toaster
+      className="toasts"
+      position="bottom-center"
+      theme={theme}
+      visibleToasts={3}
+      offset={36}
+      mobileOffset={{ bottom: 64 }}
+      toastOptions={{
+        unstyled: true,
+        classNames: { toast: 'toast', error: 'error', title: 'toast-title' },
+      }}
+    />
   );
 }

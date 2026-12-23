@@ -50,10 +50,28 @@ const solved = async () =>
   /equations/.test(await status()) && (await page.locator('.error-banner').count()) === 0;
 const settle = (ms = 250) => page.waitForTimeout(ms);
 const shot = (name) => page.screenshot({ path: join(shots, `${name}.png`) });
-const button = (scope, text) =>
-  page.locator(`${scope} button`, { hasText: new RegExp(`^\\s*${text}\\s*$`) }).first();
-const tool = (label) => page.locator('.toolbar button.tool', { hasText: label }).first();
-const tab = (label) => page.locator('.panel .tabs button', { hasText: label }).first();
+/** A button by its accessible name (its text, or the aria-label of an icon button). */
+const button = (scope, text) => {
+  const name = new RegExp(`^\\s*${text}\\s*$`);
+  const buttons = page.locator(`${scope} button`);
+  return buttons
+    .filter({ hasText: name })
+    .or(buttons.and(page.getByLabel(name, { exact: false })))
+    .first();
+};
+const tool = (label) => page.locator(`.toolbar button.tool[aria-label="${label}"]`).first();
+const tab = (label) => page.locator('.panel .tabs .tab', { hasText: label }).first();
+const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Runs an item of the menu bar (File, Edit, View, Analysis, Help). */
+async function menu(name, item) {
+  await page.locator('.menubar-trigger', { hasText: name }).click();
+  await page
+    .locator('.menu-popup')
+    .locator('.menu-item', { hasText: new RegExp(`^\\s*${escapeRe(item)}`) })
+    .first()
+    .click();
+  await settle(150);
+}
 const nodeAt = (id) => page.evaluate((n) => window.frameforgeViewer3D?.nodeScreenPosition(n), id);
 async function clickNode(id, modifiers = []) {
   const p = await nodeAt(id);
@@ -97,7 +115,7 @@ const OLD_2D = {
 /** Waits for a toast containing the text. */
 const toast = (text) =>
   page
-    .locator('.toasts', { hasText: text })
+    .locator('.toasts [data-sonner-toast]', { hasText: text })
     .first()
     .waitFor({ timeout: 5000 })
     .then(() => true)
@@ -117,8 +135,8 @@ function difference(a, b) {
   return diff / Math.max(total, 1);
 }
 async function newModel(kind = 'space') {
-  await page.selectOption('.new-picker', kind);
-  await settle(200);
+  await menu('File', kind === 'plane' ? 'New plane frame (2D)' : 'New 3D model');
+  await settle(100);
 }
 async function addNodeByCoordinates(x, y, z) {
   const fields = ['X', 'Y', 'Z'];
@@ -214,10 +232,10 @@ try {
   check('diagrams can be hidden', (await page.locator('.lbl3d.diagram').count()) === 0);
   await button('.viewbar .segmented', 'Mz').click();
   for (const chip of ['Deformed', 'Reactions', 'Loads', 'Supports', 'Labels', 'Grid']) {
-    const c = page.locator('.viewbar .chip', { hasText: chip });
-    const before = (await c.getAttribute('class')).includes(' on');
+    const c = page.locator(`.viewbar .toggle[aria-label="${chip}"]`);
+    const before = await c.getAttribute('aria-pressed');
     await c.click();
-    const after = (await c.getAttribute('class')).includes(' on');
+    const after = await c.getAttribute('aria-pressed');
     await c.click();
     check(`"${chip}" toggles`, before !== after);
   }
@@ -310,7 +328,11 @@ try {
   const vbox = await page.locator('.viewer3d').boundingBox();
   await page.mouse.move(vbox.x + vbox.width * 0.3, vbox.y + vbox.height * 0.75);
   await settle(150);
-  check('the grid cursor shows coordinates', (await page.locator('.canvas-readout').count()) === 1);
+  check(
+    'the status bar shows the cursor coordinates',
+    /X -?\d+\.\d{3}/.test(await page.locator('.status-coords').innerText()),
+    await page.locator('.status-coords').innerText(),
+  );
   await page.mouse.click(vbox.x + vbox.width * 0.3, vbox.y + vbox.height * 0.75);
   await settle(150);
   check('clicking the grid adds a node', (await count('nodes')) === 6);
@@ -473,14 +495,14 @@ try {
     'Open restores a 3D project',
     (await count('members')) === 36,
     `${await status()} | ${await page
-      .locator('.toasts')
+      .locator('.toasts [data-sonner-toast]')
       .innerText()
       .catch(() => '')} | dialog ${await page.locator('[data-testid="import-dialog"]').count()}`,
   );
 
   const [png] = await Promise.all([
     page.waitForEvent('download'),
-    button('.viewbar', 'Image').click(),
+    button('.topbar', 'Save view as PNG').click(),
   ]);
   const pngPath = join(tmp, 'view.png');
   await png.saveAs(pngPath);
@@ -775,7 +797,7 @@ try {
   await page.selectOption('.example-picker', 'building-frame');
   await settle(300);
   const themeBefore = await page.evaluate(() => document.documentElement.dataset.theme);
-  await page.locator('.topbar button', { hasText: /^(Light|Dark)$/ }).click();
+  await page.locator('.topbar .theme-toggle').click();
   await settle(250);
   const themeAfter = await page.evaluate(() => document.documentElement.dataset.theme);
   check('the theme toggles', themeBefore !== themeAfter, `${themeBefore} -> ${themeAfter}`);
@@ -783,7 +805,7 @@ try {
   await page.selectOption('.example-picker', 'pad-footing');
   await settle(300);
   await shot(`07-footing-${themeAfter}`);
-  await page.locator('.topbar button', { hasText: /^(Light|Dark)$/ }).click();
+  await page.locator('.topbar .theme-toggle').click();
   await settle(250);
   await shot(`07-footing-${themeBefore}`);
 
@@ -865,7 +887,174 @@ try {
       (await page.locator('.viewbar select[aria-label="Results shown"]').isVisible()),
   );
   await shot('09b-phone-load-cases');
+
+  // ---- Phone bottom sheets (Base UI Drawer) ----
+  const sheet = page.locator('[data-testid="panel-sheet"]');
+  const sheetBox = await sheet.boundingBox();
+  check(
+    'on a phone the panel opens as a bottom sheet with the chosen tab',
+    sheetBox !== null &&
+      (await sheet.locator('.sheet-title').innerText()).includes('Load cases') &&
+      (await sheet.locator('.panel-body').innerText()).includes('Combinations'),
+  );
+  const barTabFree = await page.evaluate(() => {
+    const t = document.querySelector('.panel.sheet-bar .tab');
+    const r = t.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t;
+  });
+  check(
+    'the sheet opens at half height, docked above the tab bar',
+    sheetBox !== null && sheetBox.y > 800 * 0.35 && sheetBox.y < 800 * 0.65 && barTabFree,
+    sheetBox ? `top at ${Math.round(sheetBox.y)} px, tab bar free: ${barTabFree}` : 'no sheet',
+  );
+  check(
+    'the model stays usable above the sheet (not modal)',
+    (await page.locator('.viewer-presets').isVisible()) &&
+      (await page.evaluate(() => {
+        const p = document.querySelector('.viewer-presets button');
+        const r = p.getBoundingClientRect();
+        return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === p;
+      })),
+  );
+  await tab('Design').click();
+  await settle(300);
+  check(
+    'another tab in the bar switches the open sheet',
+    (await sheet.count()) === 1 &&
+      (await sheet.locator('.panel-body').innerText()).includes('IS 800'),
+  );
+  await page.locator('.sheet-close').click();
+  await settle(600);
+  check('the sheet closes', (await sheet.count()) === 0);
+  await tab('Results').click();
+  await settle(500);
+  check('a tab in the bar reopens it', (await sheet.count()) === 1);
+  await tab('Results').click();
+  await settle(600);
+  check('tapping the open tab again closes it', (await sheet.count()) === 0);
   await page.setViewportSize({ width: 1440, height: 900 });
+  await settle(300);
+  check(
+    'back at desktop width the side panel is docked again',
+    (await page.locator('aside.panel:not(.sheet-bar) .tabs .tab').count()) === 7,
+  );
+
+  // ---- Command palette and menu bar ----
+  await page.selectOption('.example-picker', 'building-frame');
+  await settle(300);
+  const palette = page.locator('[data-testid="command-palette"]');
+  await page.mouse.move(700, 450);
+  await page.keyboard.press('Control+k');
+  await palette.waitFor({ timeout: 5000 }).catch(() => undefined);
+  check('Ctrl+K opens the command palette', await palette.isVisible());
+  const headings = await palette.locator('[cmdk-group-heading]').allInnerTexts();
+  check(
+    'the palette lists tools, files, views, load cases, analysis, examples and settings',
+    [
+      'Tools',
+      'File and export',
+      'View',
+      'Load cases and combinations',
+      'Analysis',
+      'Examples',
+      'Settings',
+    ].every((h) => headings.includes(h)),
+    headings.join(', '),
+  );
+  await page.keyboard.type('envelope');
+  await settle(100);
+  await page.keyboard.press('Enter');
+  await settle(300);
+  check(
+    'choosing "Envelope" in the palette shows the envelope',
+    (await page.locator('.viewbar select[aria-label="Results shown"]').inputValue()) ===
+      'envelope' && (await palette.count()) === 0,
+  );
+  await page.keyboard.press('Control+k');
+  await palette.waitFor({ timeout: 5000 });
+  await page.keyboard.type('pad footing');
+  await page.keyboard.press('Enter');
+  await settle(500);
+  check(
+    'examples open from the palette',
+    (await page.locator('.project-name').innerText()).includes('Pad footing') && (await solved()),
+  );
+  await page.locator('.topbar button[aria-label="Command palette"]').click();
+  await palette.waitFor({ timeout: 5000 });
+  await page.keyboard.type('member tool');
+  await page.keyboard.press('Enter');
+  await settle(200);
+  check(
+    'tools are picked from the palette (opened from the top bar)',
+    (await tool('Member').getAttribute('aria-pressed')) === 'true',
+  );
+  await page.keyboard.press('Control+k');
+  await palette.waitFor({ timeout: 5000 });
+  await page.keyboard.type('zzzz-no-such-command');
+  check(
+    'the palette says when nothing matches',
+    (await palette.locator('.palette-empty').innerText()).includes('No matching'),
+  );
+  await page.keyboard.press('Escape');
+  await settle(200);
+  check('Escape closes the palette', (await palette.count()) === 0);
+  const themeNow = await page.evaluate(() => document.documentElement.dataset.theme);
+  await page.keyboard.press('Control+k');
+  await palette.waitFor({ timeout: 5000 });
+  await page.keyboard.type(themeNow === 'dark' ? 'light theme' : 'dark theme');
+  await page.keyboard.press('Enter');
+  await settle(300);
+  check(
+    'the theme can be changed from the palette',
+    (await page.evaluate(() => document.documentElement.dataset.theme)) !== themeNow,
+  );
+  await page.keyboard.press('Control+k');
+  await palette.waitFor({ timeout: 5000 });
+  await page.keyboard.type(themeNow === 'dark' ? 'dark theme' : 'light theme');
+  await page.keyboard.press('Enter');
+  await settle(200);
+  await tool('Select').click();
+  const deformedBefore = await page
+    .locator('.viewbar .toggle[aria-label="Deformed"]')
+    .getAttribute('aria-pressed');
+  await menu('View', 'Deformed');
+  check(
+    'View menu toggles a layer',
+    (await page.locator('.viewbar .toggle[aria-label="Deformed"]').getAttribute('aria-pressed')) !==
+      deformedBefore,
+  );
+  await menu('View', 'Deformed');
+  await menu('Analysis', 'IS 800 steel design check');
+  check(
+    'Analysis menu opens the design tab',
+    (await page.locator('.panel .tabs .tab[data-active]').innerText()) === 'Design',
+  );
+  await page.locator('.menubar-trigger', { hasText: 'File' }).click();
+  await page.keyboard.press('ArrowDown');
+  const focusedItem = await page.evaluate(() => document.activeElement?.textContent ?? '');
+  await page.keyboard.press('Escape');
+  check(
+    'the menu bar is keyboard operable',
+    /New 3D model|New plane frame/.test(focusedItem),
+    focusedItem,
+  );
+  await page.locator('.toolbar button.tool[aria-label="Node"]').hover();
+  await page
+    .locator('.tooltip')
+    .first()
+    .waitFor({ timeout: 3000 })
+    .catch(() => undefined);
+  check(
+    'icon buttons have tooltips with their shortcut',
+    /Node\s*N/.test(
+      await page
+        .locator('.tooltip')
+        .first()
+        .innerText()
+        .catch(() => ''),
+    ),
+  );
+  await page.mouse.move(700, 450);
 
   // ---- 8b. Load cases, combinations, the results picker, the envelope ----
   await page.selectOption('.example-picker', 'building-frame');
@@ -1150,21 +1339,25 @@ try {
   // An embedding page talks to FrameForge in an iframe by postMessage.
   const page6 = await context.newPage();
   watch(page6);
+  // The listener is in place before the iframe starts, as an embedding page would have it.
   await page6.setContent(
-    `<iframe id="ff" src="${url.split('#')[0].split('?')[0]}" style="width:1000px;height:700px"></iframe>`,
+    `<script>
+      window.replies = [];
+      window.ready = false;
+      window.addEventListener('message', (e) => {
+        if (e.data?.frameforge === 'ready') window.ready = true;
+        if (e.data?.frameforge === 'result') window.replies.push(e.data);
+      });
+    </script>
+    <iframe id="ff" src="${url.split('#')[0].split('?')[0]}" style="width:1000px;height:700px"></iframe>`,
   );
   const embedded = await page6.evaluate(async () => {
     const frame = document.getElementById('ff').contentWindow;
-    const replies = [];
-    let ready = false;
-    window.addEventListener('message', (e) => {
-      if (e.data?.frameforge === 'ready') ready = true;
-      if (e.data?.frameforge === 'result') replies.push(e.data);
-    });
+    const replies = window.replies;
     const wait = async (test) => {
       for (let k = 0; k < 200 && !test(); k++) await new Promise((r) => setTimeout(r, 50));
     };
-    await wait(() => ready);
+    await wait(() => window.ready);
     const send = async (request) => {
       const n = replies.length;
       frame.postMessage(request, '*');
@@ -1188,7 +1381,7 @@ try {
     frame.postMessage({ type: 'load', model }, '*');
     await new Promise((r) => setTimeout(r, 300));
     return {
-      ready,
+      ready: window.ready,
       early,
       load,
       fy: analysed?.result?.results?.['case:C1']?.reactions?.A?.fy,
@@ -1219,7 +1412,7 @@ try {
   check(
     'a blocked ?model= fetch says why',
     await page7
-      .locator('.toasts', { hasText: 'cross-origin' })
+      .locator('.toasts [data-sonner-toast]', { hasText: 'cross-origin' })
       .first()
       .waitFor({ timeout: 10000 })
       .then(() => true)
@@ -1242,7 +1435,7 @@ try {
   check(
     'an old 2D autosave opens converted, with a message',
     await page4
-      .locator('.toasts', { hasText: 'converted to a plane frame' })
+      .locator('.toasts [data-sonner-toast]', { hasText: 'converted to a plane frame' })
       .first()
       .waitFor({ timeout: 5000 })
       .then(() => true)

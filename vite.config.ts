@@ -6,9 +6,23 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: './',
   plugins: [react()],
-  // The app chunk includes three.js (~1.1 MB, ~300 kB gzipped); the PDF report is a separate
-  // chunk loaded on demand.
-  build: { chunkSizeWarningLimit: 1200 },
+  // three.js, React and Base UI go into their own chunks (they change less often than the app,
+  // so they stay cached); the PDF report, the command palette and the phone bottom sheet are
+  // separate chunks loaded on demand.
+  build: {
+    chunkSizeWarningLimit: 700,
+    rolldownOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (id.includes('node_modules/three/')) return 'three';
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react';
+          if (id.includes('node_modules/@base-ui/') || id.includes('node_modules/@floating-ui/'))
+            return 'base-ui';
+          return undefined;
+        },
+      },
+    },
+  },
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],

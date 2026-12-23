@@ -94,6 +94,11 @@ export interface ViewerCallbacks {
   /** Pointer moved over the scene (throttled to animation frames). */
   onHover?: (hit: PointerHit) => void;
   /**
+   * Where the pointer meets the working plane (snapped), whatever the tool, for the
+   * coordinate readout; null when the pointer leaves the view.
+   */
+  onCursor?: (point: Vec3 | null) => void;
+  /**
    * Node dragging (plane frame mode, select tool): the drag starts on a node and moves it
    * over the z = 0 plane, snapped like the drawing tools.
    */
@@ -838,7 +843,10 @@ export class ViewerEngine {
         (m) => {
           if (design) {
             const d = design[m.id];
-            return d ? utilisationColor(d.result.utilisation) : palette.muted;
+            // Darker on a light background so the ochre end keeps 3:1 contrast.
+            return d
+              ? utilisationColor(d.result.utilisation, isLight(palette.background) ? 0.7 : 1)
+              : palette.muted;
           }
           return m.type === 'truss' ? palette.truss : palette.beam;
         },
@@ -1357,6 +1365,11 @@ export class ViewerEngine {
       this.hoverFrame = 0;
       const pointer = this.lastPointer;
       if (!pointer || !this.input) return;
+      if (this.callbacks.onCursor) {
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(this.ndc(pointer.x, pointer.y), this.camera);
+        this.callbacks.onCursor(this.planePoint(raycaster));
+      }
       const hit = this.hitTest(pointer.x, pointer.y, false);
       const same =
         hit.pick?.kind === this.hover.pick?.kind &&
@@ -1398,6 +1411,7 @@ export class ViewerEngine {
 
   private readonly onPointerLeave = () => {
     this.lastPointer = null;
+    this.callbacks.onCursor?.(null);
     if (!this.hover.pick && !this.hover.plane) return;
     this.hover = { pick: null, plane: null };
     this.container.classList.remove('cursor-pointer');
@@ -1406,4 +1420,10 @@ export class ViewerEngine {
   };
 
   private readonly onContextMenu = (e: Event) => e.preventDefault();
+}
+
+/** Whether a CSS hex / rgb colour is light (for a light-theme background). */
+function isLight(color: string): boolean {
+  const c = new THREE.Color(color);
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b > 0.5;
 }

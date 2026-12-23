@@ -85,7 +85,17 @@ describe('designMembers3D', () => {
   it('labels and colours', () => {
     expect(checkLabel3D('bending-y', 'x')).toBe('Bending y-y');
     expect(checkLabel3D('unknown', 'Fallback')).toBe('Fallback');
-    expect(utilisationRgb(1.2)).toEqual([192, 38, 211]);
+    expect(utilisationRgb(1.2)).toEqual([240, 98, 26]);
+    expect(utilisationRgb(0)).toEqual([70, 110, 200]);
+    expect(utilisationRgb(0.5)).toEqual([38, 150, 140]);
+    expect(utilisationRgb(1)).toEqual([230, 185, 30]);
+    expect(utilisationRgb(-1)).toEqual(utilisationRgb(0));
+    // Lightness (Rec. 709 luma) rises along the ramp, so it reads without hue.
+    const luma = ([r, g, b]: number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    for (let k = 1; k <= 20; k++) {
+      expect(luma(utilisationRgb(k / 20))).toBeGreaterThan(luma(utilisationRgb((k - 1) / 20)));
+    }
+    expect(utilisationColor(1, 0.5)).toBe('rgb(115, 93, 15)');
     expect(utilisationRgb(Number.NaN)).toEqual([156, 163, 175]);
     expect(utilisationColor(0)).toMatch(/^rgb\(/);
   });

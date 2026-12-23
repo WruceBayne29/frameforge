@@ -162,24 +162,34 @@ export function checkLabel3D(id: string, fallback: string): string {
   return SHORT_LABELS[id] ?? fallback;
 }
 
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12;
-    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
-  };
-  return [f(0), f(8), f(4)];
-}
+/**
+ * Utilisation ramp, safe for colour-blind readers: lightness rises steadily from a mid blue
+ * through teal and olive to ochre at 1.0, so it reads by lightness alone (no red–green pair).
+ * Failing members (> 1) take the app's safety orange.
+ */
+const UTILISATION_STOPS: Array<[number, [number, number, number]]> = [
+  [0, [70, 110, 200]],
+  [0.5, [38, 150, 140]],
+  [0.8, [150, 175, 60]],
+  [1, [230, 185, 30]],
+];
+export const UTILISATION_FAIL_RGB: [number, number, number] = [240, 98, 26];
 
-/** Colour for a utilisation ratio: green → amber → red, magenta when the member fails. */
+/** Colour for a utilisation ratio: blue → teal → ochre, safety orange when the member fails. */
 export function utilisationRgb(ratio: number): [number, number, number] {
   if (!Number.isFinite(ratio)) return [156, 163, 175];
-  if (ratio > 1) return [192, 38, 211];
-  return hslToRgb(140 - 140 * Math.min(Math.max(ratio, 0), 1), 0.78, 0.42);
+  if (ratio > 1) return [...UTILISATION_FAIL_RGB];
+  const t = Math.min(Math.max(ratio, 0), 1);
+  let k = 1;
+  while (k < UTILISATION_STOPS.length - 1 && t > UTILISATION_STOPS[k][0]) k++;
+  const [t0, c0] = UTILISATION_STOPS[k - 1];
+  const [t1, c1] = UTILISATION_STOPS[k];
+  const f = (t - t0) / (t1 - t0);
+  return [0, 1, 2].map((i) => Math.round(c0[i] + (c1[i] - c0[i]) * f)) as [number, number, number];
 }
 
 /** CSS colour for a utilisation ratio (comma syntax, which three.js `Color` also parses). */
-export function utilisationColor(ratio: number): string {
-  const [r, g, b] = utilisationRgb(ratio);
+export function utilisationColor(ratio: number, shade = 1): string {
+  const [r, g, b] = utilisationRgb(ratio).map((c) => Math.round(c * shade));
   return `rgb(${r}, ${g}, ${b})`;
 }
