@@ -208,6 +208,7 @@ npm run dev
 | `npm test` | Unit tests and both validation suites |
 | `npm run coverage` | Tests with coverage (thresholds enforced on the solvers and the design code) |
 | `npm run check` | Lint + tests + production build — run before every commit |
+| `npm run build:offline` | Build one HTML file that opens without internet (`offline/FrameForge.html`) |
 | `npm run validation` | Regenerate `VALIDATION.md` (plane-frame problems) |
 | `npm run validation3d` | Regenerate `VALIDATION_3D.md` (3D problems) |
 | `npm run e2e` | Playwright script that clicks through every feature (`node scripts/e2e3d.mjs <url>`) |
