@@ -289,27 +289,27 @@ try {
     (await page.locator('.ok-note').innerText()).includes('balance'),
   );
   for (const view of ['Displ.', 'Reactions', 'Solids']) {
-    await button('.panel-body .segmented', view).click();
+    await button('.panel-body:not([inert]) .segmented', view).click();
     check(
       `results table "${view}" has rows`,
-      (await page.locator('.panel-body table tbody tr').count()) > 0,
+      (await page.locator('.panel-body:not([inert]) table tbody tr').count()) > 0,
     );
   }
   await page.selectOption('.example-picker', 'hinged-secondary-beam');
   await settle(300);
   for (const view of ['End forces', 'Extremes']) {
-    await button('.panel-body .segmented', view).click();
+    await button('.panel-body:not([inert]) .segmented', view).click();
     check(
       `results table "${view}" has rows`,
-      (await page.locator('.panel-body table tbody tr').count()) > 0,
+      (await page.locator('.panel-body:not([inert]) table tbody tr').count()) > 0,
     );
   }
   await page.selectOption('.example-picker', 'simply-supported-slab');
   await settle(300);
-  await button('.panel-body .segmented', 'Plates').click();
+  await button('.panel-body:not([inert]) .segmented', 'Plates').click();
   check(
     'plate stress table has rows',
-    (await page.locator('.panel-body table tbody tr').count()) > 0,
+    (await page.locator('.panel-body:not([inert]) table tbody tr').count()) > 0,
   );
 
   // ---- 5. Building a model with the tools ----
@@ -383,21 +383,26 @@ try {
   await tab('Properties').click();
   check(
     'shift-click selects several nodes',
-    (await page.locator('.panel-body h3').first().innerText()).includes('2 nodes'),
+    (await page.locator('.panel-body:not([inert]) h3').first().innerText()).includes('2 nodes'),
   );
   await page.keyboard.press('Escape');
 
   // Member properties and a member UDL from the Properties panel.
   await tab('Tables').click();
-  await button('.panel-body .segmented', 'Members').click();
-  await page.locator('.panel-body table tbody tr').first().locator('td').first().click();
+  await button('.panel-body:not([inert]) .segmented', 'Members').click();
+  await page
+    .locator('.panel-body:not([inert]) table tbody tr')
+    .first()
+    .locator('td')
+    .first()
+    .click();
   await tab('Properties').click();
   check(
     'selecting a table row opens its properties',
-    (await page.locator('.panel-body h3').first().innerText()).startsWith('Member M1'),
+    (await page.locator('.panel-body:not([inert]) h3').first().innerText()).startsWith('Member M1'),
   );
   await page.selectOption('select[aria-label="New load type"]', 'distributed');
-  await page.locator('.panel-body button', { hasText: 'Add load to M1' }).click();
+  await page.locator('.panel-body:not([inert]) button', { hasText: 'Add load to M1' }).click();
   await settle(150);
   const wEnd = page.locator('.load-card input[aria-label="w end (kN/m)"]').first();
   await wEnd.fill('-20');
@@ -434,8 +439,11 @@ try {
 
   // Tables edit.
   await tab('Tables').click();
-  await button('.panel-body .segmented', 'Nodes').click();
-  const y5 = page.locator('.panel-body table tbody tr').nth(4).locator('input[aria-label="Y"]');
+  await button('.panel-body:not([inert]) .segmented', 'Nodes').click();
+  const y5 = page
+    .locator('.panel-body:not([inert]) table tbody tr')
+    .nth(4)
+    .locator('input[aria-label="Y"]');
   await y5.fill('4');
   await y5.press('Enter');
   await settle(100);
@@ -453,16 +461,18 @@ try {
   await page.locator('.gen-card[aria-label="Solid block generator"] button.primary').click();
   await settle(300);
   check('the solid block generator adds solids', (await count('solids')) === 16);
-  const sw = page.locator('.panel-body label.check', { hasText: 'self-weight' }).first();
+  const sw = page
+    .locator('.panel-body:not([inert]) label.check', { hasText: 'self-weight' })
+    .first();
   await sw.locator('input').check();
   await settle(300);
   check('self-weight can be switched on', await sw.locator('input').isChecked());
-  await button('.panel-body', '\\+ Add material').click();
+  await button('.panel-body:not([inert])', '\\+ Add material').click();
   check(
     'materials can be added',
     (await page.locator('table[aria-label="Materials"] tbody tr').count()) === 3,
   );
-  await button('.panel-body', '\\+ Add custom section').click();
+  await button('.panel-body:not([inert])', '\\+ Add custom section').click();
   check(
     'custom sections can be added',
     (await page.locator('table[aria-label="Custom sections"] tbody tr').count()) === 1,
@@ -571,7 +581,7 @@ try {
     diagramButtons.join(' '),
   );
   await tab('Results').click();
-  await button('.panel-body .segmented', 'Reactions').click();
+  await button('.panel-body:not([inert]) .segmented', 'Reactions').click();
   const reactionHead = await page
     .locator('table[aria-label="Support reactions"] thead')
     .innerText();
@@ -592,9 +602,9 @@ try {
   await page.mouse.up();
   await settle(200);
   await tab('Tables').click();
-  await button('.panel-body .segmented', 'Nodes').click();
+  await button('.panel-body:not([inert]) .segmented', 'Nodes').click();
   const x2 = await page
-    .locator('.panel-body table tbody tr')
+    .locator('.panel-body:not([inert]) table tbody tr')
     .nth(1)
     .locator('input[aria-label="X"]')
     .inputValue();
@@ -610,15 +620,19 @@ try {
   );
   check(
     'node tables show X and Y only',
-    (await page.locator('.panel-body table thead').first().innerText()).includes('Y (m)') &&
-      !(await page.locator('.panel-body table thead').first().innerText()).includes('Z (m)'),
+    (await page.locator('.panel-body:not([inert]) table thead').first().innerText()).includes(
+      'Y (m)',
+    ) &&
+      !(await page.locator('.panel-body:not([inert]) table thead').first().innerText()).includes(
+        'Z (m)',
+      ),
   );
   await page.keyboard.press('Control+z');
   await settle(150);
   check(
     'one Undo puts the dragged node back',
     (await page
-      .locator('.panel-body table tbody tr')
+      .locator('.panel-body:not([inert]) table tbody tr')
       .nth(1)
       .locator('input[aria-label="X"]')
       .inputValue()) === '0',
@@ -678,7 +692,7 @@ try {
   await page.selectOption('.example-picker', 'building-frame');
   await settle(400);
   await tab('Design').click();
-  const designText = await page.locator('.panel-body').innerText();
+  const designText = await page.locator('.panel-body:not([inert])').innerText();
   check(
     'the Design tab summarises the IS 800 check',
     designText.includes('Highest utilisation') && designText.includes('Torsion is not checked'),
@@ -707,7 +721,7 @@ try {
   await settle(200);
   check(
     'the steel grade can be changed',
-    (await page.locator('.panel-body').innerText()).includes('E350'),
+    (await page.locator('.panel-body:not([inert])').innerText()).includes('E350'),
   );
   await shot('11-design');
   await page.keyboard.press('u');
@@ -735,11 +749,11 @@ try {
     `${(difference(frameA, frameB) * 100).toFixed(2)} % of pixels`,
   );
   await shot('12-modal');
-  await button('.panel-body', 'Stop the animation').click();
+  await button('.panel-body:not([inert])', 'Stop the animation').click();
   await page.selectOption('.example-picker', 'plane-continuous-beam');
   await settle(400);
   await tab('Advanced').click();
-  await button('.panel-body', 'Show influence line').click();
+  await button('.panel-body:not([inert])', 'Show influence line').click();
   await page.waitForSelector('table[aria-label="Influence line ordinates"] tbody tr', {
     timeout: 10000,
   });
@@ -751,10 +765,10 @@ try {
   await settle(300);
   check(
     'influence lines of internal forces at a section',
-    (await page.locator('.panel-body').innerText()).includes('Largest'),
+    (await page.locator('.panel-body:not([inert])').innerText()).includes('Largest'),
   );
   await shot('13-influence');
-  await button('.panel-body', 'Hide').click();
+  await button('.panel-body:not([inert])', 'Hide').click();
 
   // ---- 7e. PDF report ----
   for (const id of ['plane-portal-frame', 'slab-on-beams']) {
@@ -837,8 +851,9 @@ try {
   await tool('Select').click();
   // Fix one edge from the supports table.
   await tab('Tables').click();
-  await button('.panel-body .segmented', 'Supports').click();
-  for (let k = 0; k < 31; k++) await button('.panel-body', '\\+ Add support.*').click();
+  await button('.panel-body:not([inert]) .segmented', 'Supports').click();
+  for (let k = 0; k < 31; k++)
+    await button('.panel-body:not([inert])', '\\+ Add support.*').click();
   const started = Date.now();
   await page.waitForFunction(
     () => {
@@ -895,7 +910,7 @@ try {
     'on a phone the panel opens as a bottom sheet with the chosen tab',
     sheetBox !== null &&
       (await sheet.locator('.sheet-title').innerText()).includes('Load cases') &&
-      (await sheet.locator('.panel-body').innerText()).includes('Combinations'),
+      (await sheet.locator('.panel-body:not([inert])').innerText()).includes('Combinations'),
   );
   const barTabFree = await page.evaluate(() => {
     const t = document.querySelector('.panel.sheet-bar .tab');
@@ -921,7 +936,7 @@ try {
   check(
     'another tab in the bar switches the open sheet',
     (await sheet.count()) === 1 &&
-      (await sheet.locator('.panel-body').innerText()).includes('IS 800'),
+      (await sheet.locator('.panel-body:not([inert])').innerText()).includes('IS 800'),
   );
   await page.locator('.sheet-close').click();
   await settle(600);
@@ -1029,8 +1044,11 @@ try {
     'Analysis menu opens the design tab',
     (await page.locator('.panel .tabs .tab[data-active]').innerText()) === 'Design',
   );
+  // Let the menu open before pressing keys, as a person would.
   await page.locator('.menubar-trigger', { hasText: 'File' }).click();
+  await settle(300);
   await page.keyboard.press('ArrowDown');
+  await settle(100);
   const focusedItem = await page.evaluate(() => document.activeElement?.textContent ?? '');
   await page.keyboard.press('Escape');
   check(
